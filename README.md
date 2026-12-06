@@ -98,7 +98,30 @@ server {
 | `QQ_WEB_PASSWORD` | 空 | 首次启动时用来生成访问密码；不设则随机生成并打印在 `docker logs` 里 |
 | `QQ_WEB_PORT` | `8080` | 网页服务端口 |
 | `QQ_TOKEN` | 空 | 覆盖 OneBot accessToken；默认自动读取 `/data/bot/config/onebot_<QQ号>.json` |
+| `QQ_OB_URL` | `http://127.0.0.1:3000` | 正向连接时网页调用的 OneBot HTTP 地址（页面里可改） |
+| `QQ_OB_REVERSE_HOST` | `127.0.0.1` | 反向连接时的监听地址（页面里可改） |
+| `QQ_OB_REVERSE_PORT` | `3002` | 反向连接时的监听端口（页面里可改） |
+| `QQ_OB_CONFIG` | `/data/qq-web-onebot.json` | 连接方式配置文件 |
 | `NERONET_VNC` | `1` | 设为 `0` 不启动 VNC |
+
+## 网页的 QQ 连接方式（正向 / 反向）
+
+网页要读会话、发消息，就得连到 QQ 侧的 OneBot。这一步在页面「设置 → QQ 消息连接方式」里可选两种：
+
+| 方式 | 谁发起连接 | 适用场景 |
+| --- | --- | --- |
+| **正向连接**（默认） | 网页服务主动请求 QQ 的 OneBot HTTP（默认 `127.0.0.1:3000`） | QQ 与网页在同一容器，开箱即用 |
+| **反向连接** | 网页服务开一个 WebSocket 端口，等 QQ 侧 OneBot 以「反向 WS」连进来，动作走这条连接 | QQ 与网页不在同一网络，或不想在网页侧填 QQ 的地址 |
+
+反向连接的用法：
+
+1. 页面「设置」里选「反向连接」，填监听地址（默认 `127.0.0.1:3002`）和访问令牌，保存后立即开始监听；
+2. 到 NeroNet 控制台（5099）的「OneBot 配置 → 反向 WebSocket」新增一个节点，\
+   地址填页面提示的 `ws://<监听地址>:<端口>/`，令牌与页面里填的一致；
+3. 连上后页面会显示「QQ 已连上」，会话与发送都走这条连接。
+
+反向连接用的是 OneBot 11 标准的反向 WebSocket 协议（`{action, params, echo}` ↔ 响应带同一个 `echo`），\
+不缓存事件、不改变 QQ 侧行为。切换方式会让旧的监听或连接立即重建，配置写在 `/data/qq-web-onebot.json`（600）。
 
 访问密码保存在 `/data/qq-web-auth.json`（权限 600）。初始密码写在 `/data/webui-initial-password.txt`，
 登录后在聊天界面右上角「设置」里可查看初始密码、改密码，改密成功后该文件自动删除。

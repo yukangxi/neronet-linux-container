@@ -2,6 +2,7 @@
 // 在容器内直接提供：扫码/聊天页面、OneBot 11 转发、QQ 登录代理转发。
 // 不依赖 docker 命令，也不读写宿主路径；只连容器内的 127.0.0.1:3000 与登录代理的 unix socket。
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ const AUTH_CFG = process.env.QQ_WEB_AUTH || path.join(DATA, 'qq-web-auth.json');
 const OB_PORT = Number(process.env.QQ_OB_PORT || 3000);
 const AGENT_SOCK = process.env.QQ_AGENT_SOCK || path.join(DATA, '.neronet-login', 'agent.sock');
 const AGENT_QR = process.env.QQ_AGENT_QR || path.join(DATA, '.neronet-login', 'qr.json');
+const OB_CFG_FILE = process.env.QQ_OB_CONFIG || path.join(DATA, 'qq-web-onebot.json');
 const COOKIE = 'qqweb';
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
 
@@ -218,11 +220,58 @@ function onebotToken() {
 }
 
 function onebot(action, body) {
+  return obCfg().mode === 'reverse' ? onebotReverse(action, body) : onebotForward(action, body);
+}
+
+/* ---------------- OneBot 连接方式（正向 HTTP / 反向 WebSocket） ----------------
+ * 正向：网页服务主动调用 QQ 侧 OneBot 的 HTTP 接口（默认 127.0.0.1:3000）。
+ * 反向：网页服务自己开一个 WebSocket 服务端，等 QQ 侧 OneBot 以「反向 WS」连进来，
+ *       动作请求与结果都走这条连接，适合 QQ 与服务不在同一网络的情况。
+ * 配置写在数据目录，页面「设置」里可切换，改完立即生效（监听端口会跟着重建）。
+ */
+const obDefaults = () => ({
+  mode: 'forward',
+  forwardUrl: String(process.env.QQ_OB_URL || 'http://127.0.0.1:3000'),
+  forwardToken: '',
+  reverseHost: String(process.env.QQ_OB_REVERSE_HOST || '127.0.0.1'),
+  reversePort: Number(process.env.QQ_OB_REVERSE_PORT || 3002),
+  reverseToken: ''
+});
+
+let obCache;
+function obCfg() {
+  if (obCache) return obCache;
+  let c = obDefaults();
+  try {
+    const j = JSON.parse(fs.readFileSync(OB_CFG_FILE, 'utf8'));
+    if (j && typeof j === 'object') c = Object.assign(c, j);
+  } catch {}
+  if (c.mode !== 'forward' && c.mode !== 'reverse') c.mode = 'forward';
+  c.reversePort = Number(c.reversePort) || 3002;
+  obCache = c;
+  return c;
+}
+
+function obSave(next) {
+  fs.mkdirSync(path.dirname(OB_CFG_FILE), { recursive: true });
+  fs.writeFileSync(OB_CFG_FILE, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+  obCache = next;
+}
+
+function onebotForward(action, body) {
+  const cfg = obCfg();
   return new Promise(resolve => {
+    let u;
+    try { u = new URL(cfg.forwardUrl); } catch { return resolve({ status: 0, error: 'forward-url-invalid' }); }
     const payload = body || '{}';
-    const tok = onebotToken();
-    const q = http.request({
-      host: '127.0.0.1', port: OB_PORT, path: '/' + action, method: 'POST',
+    const tok = String(cfg.forwardToken || '') || onebotToken();
+    const base = String(u.pathname || '/').replace(/\/+$/, '');
+    const mod = u.protocol === 'https:' ? https : http;
+    const q = mod.request({
+      host: u.hostname,
+      port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80),
+      path: base + '/' + action,
+      method: 'POST',
       headers: Object.assign({
         'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload)
       }, tok ? { Authorization: 'Bearer ' + tok } : {})
@@ -237,6 +286,169 @@ function onebot(action, body) {
     q.end(payload);
   });
 }
+
+/* ---- 反向 WebSocket：最小可用的服务端实现（只处理文本帧，够 OneBot 用） ---- */
+const rev = { server: null, sock: null, client: '', since: 0, listening: false, lastError: '', seq: 0, pending: new Map() };
+
+const wsAccept = key => crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+
+function wsEncode(payload, opcode) {
+  const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
+  const n = buf.length, op = opcode || 0x1;
+  let head;
+  if (n < 126) head = Buffer.from([0x80 | op, n]);
+  else if (n < 65536) { head = Buffer.alloc(4); head[0] = 0x80 | op; head[1] = 126; head.writeUInt16BE(n, 2); }
+  else { head = Buffer.alloc(10); head[0] = 0x80 | op; head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2); }
+  return Buffer.concat([head, buf]);
+}
+
+function wsAttach(sock, onText) {
+  let buf = Buffer.alloc(0);
+  let frag = [];
+  sock.on('data', d => {
+    buf = Buffer.concat([buf, d]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const b0 = buf[0], b1 = buf[1];
+      const fin = (b0 & 0x80) !== 0, op = b0 & 0x0f, masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      if (!Number.isFinite(len) || len > 8 * 1024 * 1024) { sock.destroy(); return; }
+      const need = off + (masked ? 4 : 0) + len;
+      if (buf.length < need) return;
+      let mask = null;
+      if (masked) { mask = buf.slice(off, off + 4); off += 4; }
+      const payload = Buffer.from(buf.slice(off, off + len));
+      if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      buf = buf.slice(off + len);
+      if (op === 0x8) { try { sock.write(wsEncode(Buffer.alloc(0), 0x8)); } catch {} sock.destroy(); return; }
+      if (op === 0x9) { try { sock.write(wsEncode(payload, 0xA)); } catch {} continue; }
+      if (op === 0xA) continue;
+      if (op === 0x0) { frag.push(payload); if (!fin) continue; const all = Buffer.concat(frag); frag = []; onText(all.toString('utf8')); continue; }
+      if (op !== 0x1 && op !== 0x2) continue;
+      if (!fin) { frag = [payload]; continue; }
+      onText(payload.toString('utf8'));
+    }
+  });
+}
+
+function revOnText(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { return; }
+  if (!j || typeof j !== 'object') return;
+  if (j.echo === undefined || j.echo === null) return;   // 事件推送，页面不缓存
+  const p = rev.pending.get(String(j.echo));
+  if (!p) return;
+  rev.pending.delete(String(j.echo));
+  clearTimeout(p.timer);
+  p.resolve({ status: 200, text: JSON.stringify(j) });
+}
+
+function onebotReverse(action, body) {
+  return new Promise(resolve => {
+    const sock = rev.sock;
+    if (!sock || sock.destroyed) return resolve({ status: 0, error: 'reverse-offline' });
+    let params = {};
+    try { params = JSON.parse(body || '{}'); } catch { params = {}; }
+    const echo = 'w' + (++rev.seq);
+    const timer = setTimeout(() => {
+      rev.pending.delete(echo);
+      resolve({ status: 0, error: 'reverse-timeout' });
+    }, 20000);
+    rev.pending.set(echo, { resolve, timer });
+    try { sock.write(wsEncode(JSON.stringify({ action, params, echo }), 0x1)); }
+    catch (e) {
+      clearTimeout(timer);
+      rev.pending.delete(echo);
+      resolve({ status: 0, error: 'reverse-write: ' + e.message });
+    }
+  });
+}
+
+function revStop() {
+  for (const [, p] of rev.pending) { clearTimeout(p.timer); p.resolve({ status: 0, error: 'reverse-restarted' }); }
+  rev.pending.clear();
+  if (rev.sock) { try { rev.sock.destroy(); } catch {} rev.sock = null; }
+  rev.client = ''; rev.since = 0;
+  if (rev.server) { try { rev.server.close(); } catch {} rev.server = null; }
+  rev.listening = false;
+}
+
+function revStart() {
+  const cfg = obCfg();
+  revStop();
+  if (cfg.mode !== 'reverse') return Promise.resolve();
+  const srv = http.createServer((req, res) => {
+    res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('这里只接受 OneBot 反向 WebSocket 连接');
+  });
+  srv.on('upgrade', (req, sock) => {
+    const key = String(req.headers['sec-websocket-key'] || '');
+    if (!key || String(req.headers.upgrade || '').toLowerCase() !== 'websocket') { sock.destroy(); return; }
+    const want = String(obCfg().reverseToken || '');
+    if (want) {
+      const auth = String(req.headers.authorization || '');
+      let tok = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+      if (!tok) { try { tok = new URL(req.url, 'http://x').searchParams.get('access_token') || ''; } catch {} }
+      if (tok !== want) {
+        rev.lastError = '访问令牌不匹配';
+        sock.write('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n');
+        sock.destroy();
+        return;
+      }
+    }
+    sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+      + 'Sec-WebSocket-Accept: ' + wsAccept(key) + '\r\n\r\n');
+    if (rev.sock && rev.sock !== sock) { try { rev.sock.destroy(); } catch {} }
+    rev.sock = sock;
+    rev.client = (req.socket && req.socket.remoteAddress) || '';
+    rev.since = Date.now();
+    rev.lastError = '';
+    log('OneBot 反向连接已建立', rev.client);
+    sock.on('close', () => {
+      if (rev.sock === sock) { rev.sock = null; rev.client = ''; rev.since = 0; log('OneBot 反向连接已断开'); }
+    });
+    sock.on('error', e => { rev.lastError = e.message; });
+    wsAttach(sock, revOnText);
+  });
+  let done;
+  const ready = new Promise(resolve => { done = resolve; });
+  srv.on('error', e => {
+    rev.lastError = e.message;
+    rev.listening = false;
+    log('反向监听失败', cfg.reverseHost + ':' + cfg.reversePort, e.message);
+    if (done) { const d = done; done = null; d(); }
+  });
+  srv.listen(cfg.reversePort, cfg.reverseHost, () => {
+    rev.listening = true;
+    log('OneBot 反向监听 ws://' + cfg.reverseHost + ':' + cfg.reversePort + '/');
+    if (done) { const d = done; done = null; d(); }
+  });
+  rev.server = srv;
+  return ready;
+}
+
+function obStatus() {
+  const cfg = obCfg();
+  const host = cfg.reverseHost === '0.0.0.0' ? '<容器IP>' : cfg.reverseHost;
+  return {
+    ok: true,
+    mode: cfg.mode,
+    forwardUrl: cfg.forwardUrl,
+    forwardTokenSet: !!cfg.forwardToken,
+    reverseHost: cfg.reverseHost,
+    reversePort: cfg.reversePort,
+    reverseTokenSet: !!cfg.reverseToken,
+    reverseUrl: 'ws://' + host + ':' + cfg.reversePort + '/',
+    listening: rev.listening,
+    connected: !!(rev.sock && !rev.sock.destroyed),
+    client: rev.client,
+    since: rev.since ? new Date(rev.since).toISOString() : '',
+    lastError: rev.lastError || ''
+  };
+}
+
 
 /* ---------------- 登录代理（unix socket） ---------------- */
 function agent(agentPath, body) {
@@ -434,6 +646,53 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // ---- 页面设置：OneBot 连接方式（正向 HTTP / 反向 WS）----
+  if (p === '/qq/onebot') {
+    if (req.method !== 'POST') return sendJson(res, 200, obStatus());
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 4096)) || '{}'); } catch { body = {}; }
+    const next = Object.assign({}, obCfg());
+    if (body.mode !== undefined) {
+      if (body.mode !== 'forward' && body.mode !== 'reverse') {
+        return sendJson(res, 400, { ok: false, error: '连接方式只能是正向或反向' });
+      }
+      next.mode = body.mode;
+    }
+    if (body.forwardUrl !== undefined) {
+      const v = String(body.forwardUrl || '').trim();
+      if (v) {
+        let u = null;
+        try { u = new URL(v); } catch { u = null; }
+        if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) {
+          return sendJson(res, 400, { ok: false, error: '正向地址要写成 http://IP:端口 的形式' });
+        }
+        next.forwardUrl = v;
+      }
+    }
+    if (body.forwardToken !== undefined) next.forwardToken = String(body.forwardToken || '').slice(0, 256);
+    if (body.reverseHost !== undefined) {
+      const v = String(body.reverseHost || '').trim() || '127.0.0.1';
+      if (!/^[0-9a-zA-Z.:[\]_-]{1,64}$/.test(v)) {
+        return sendJson(res, 400, { ok: false, error: '监听地址不合法（写 IP 或 0.0.0.0）' });
+      }
+      next.reverseHost = v;
+    }
+    if (body.reversePort !== undefined) {
+      const n = Number(body.reversePort);
+      if (!Number.isInteger(n) || n < 1 || n > 65535) {
+        return sendJson(res, 400, { ok: false, error: '端口要填 1-65535 的数字' });
+      }
+      next.reversePort = n;
+    }
+    if (body.reverseToken !== undefined) next.reverseToken = String(body.reverseToken || '').slice(0, 256);
+    try { obSave(next); }
+    catch (e) { return sendJson(res, 500, { ok: false, error: '保存失败，请检查数据卷权限' }); }
+    await revStart();
+    dropCache('');
+    log('OneBot 连接方式已保存：' + next.mode);
+    return sendJson(res, 200, obStatus());
+  }
+
   // ---- QQ 登录 ----
   if (p.startsWith('/qq/')) {
     const action = p.slice(4);
@@ -542,6 +801,7 @@ const server = http.createServer(async (req, res) => {
 
 bootstrapAuth();
 ensureInitialPassword();
+revStart();
 server.listen(PORT, HOST, () => {
   log('[qq-web] 已启动 ' + publicHint() + ' · 初始密码 ' + INIT_PASS_FILE + '（登录后在「设置」里改密，改密后自动删除）');
 });

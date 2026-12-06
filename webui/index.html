@@ -290,7 +290,9 @@
   .setRow label { font-size:12.5px; color:var(--dim); }
   .setRow input { min-height:42px; padding:0 12px; border-radius:10px; border:1px solid var(--line);
     background:var(--input-bg, var(--panel-2, #1b1c1d)); color:var(--text); font:inherit; outline:none; }
-  .setRow input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(64,158,255,.16); }
+  .setRow select { min-height:42px; padding:0 8px; border-radius:10px; border:1px solid var(--line);
+    background:var(--input-bg, var(--panel-2, #1b1c1d)); color:var(--text); font:inherit; outline:none; }
+  .setRow input:focus, .setRow select:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(64,158,255,.16); }
   .setNote { font-size:12.5px; line-height:1.7; color:var(--dim); }
   .setNote code { font-size:12px; padding:1px 5px; border-radius:5px; background:rgba(127,127,127,.16); }
   .setNote a { color:var(--accent); word-break:break-all; }
@@ -433,6 +435,34 @@
   <div class="vmodalCard setCard" role="dialog" aria-modal="true" aria-labelledby="setTitle">
     <button class="vclose" id="setClose" type="button" aria-label="关闭">&times;</button>
     <h2 id="setTitle">设置</h2>
+
+    <div class="setRow">
+      <label for="obMode">QQ 消息连接方式</label>
+      <select id="obMode">
+        <option value="forward">正向连接（网页主动连 QQ）</option>
+        <option value="reverse">反向连接（QQ 连到网页）</option>
+      </select>
+      <div class="setNote" id="obState">读取中…</div>
+    </div>
+
+    <div class="setRow" id="obForwardRow">
+      <label for="obForwardUrl">QQ 侧地址</label>
+      <input id="obForwardUrl" placeholder="http://127.0.0.1:3000">
+      <label for="obForwardToken">访问令牌</label>
+      <input id="obForwardToken" type="password" placeholder="留空则自动读取" autocomplete="off">
+    </div>
+
+    <div class="setRow" id="obReverseRow" hidden>
+      <label for="obReverseAddr">监听地址</label>
+      <input id="obReverseAddr" placeholder="127.0.0.1:3002">
+      <label for="obReverseToken">访问令牌</label>
+      <input id="obReverseToken" type="password" placeholder="留空表示不校验，建议填一个" autocomplete="off">
+      <div class="setNote" id="obReverseHint"></div>
+    </div>
+
+    <div class="bar">
+      <button id="obSave" type="button">保存连接方式</button>
+    </div>
 
     <div class="setRow">
       <label>访问地址</label>
@@ -1363,6 +1393,7 @@ async function openSettings() {
   $('#setAddr').textContent = here;
   $('#setInit').textContent = '读取中…';
   $('#setInitBar').hidden = true;
+  loadOnebot();
   const info = await qqApi('info', {});
   if (info && info.ok) {
     const ip = info.initialPassword || {};
@@ -1409,6 +1440,68 @@ async function showInitialPass() {
 
 function closeSettings() { $('#setModal').hidden = true; }
 
+/* ---------- 设置：QQ 消息连接方式（正向 / 反向） ---------- */
+function applyObMode() {
+  const rev = $('#obMode').value === 'reverse';
+  $('#obForwardRow').hidden = rev;
+  $('#obReverseRow').hidden = !rev;
+}
+
+function obStateText(r) {
+  if (!r || !r.ok) return '读取失败';
+  if (r.mode !== 'reverse') return '正向：网页主动请求 ' + (r.forwardUrl || '');
+  if (r.connected) return '反向：QQ 已连上（' + (r.client || '本机') + '）';
+  if (r.listening) return '反向：正在 ' + r.reverseHost + ':' + r.reversePort + ' 等待 QQ 连接';
+  return '反向：未在监听' + (r.lastError ? '（' + r.lastError + '）' : '');
+}
+
+async function loadOnebot() {
+  const r = await qqApi('onebot', {});
+  if (!r || !r.ok) { $('#obState').textContent = '读取失败'; return; }
+  $('#obMode').value = r.mode === 'reverse' ? 'reverse' : 'forward';
+  $('#obForwardUrl').value = r.forwardUrl || '';
+  $('#obReverseAddr').value = (r.reverseHost || '127.0.0.1') + ':' + r.reversePort;
+  $('#obForwardToken').value = '';
+  $('#obReverseToken').value = '';
+  applyObMode();
+  $('#obState').textContent = obStateText(r);
+  $('#obReverseHint').innerHTML = '在 NeroNet 管理端「OneBot 配置」里新增反向 WebSocket，地址填 '
+    + '<code>' + esc(r.reverseUrl || '') + '</code>，令牌与本页一致';
+}
+
+async function saveOnebot() {
+  const mode = $('#obMode').value;
+  const body = { mode: mode, forwardUrl: $('#obForwardUrl').value.trim() };
+  const ft = $('#obForwardToken').value;
+  if (ft) body.forwardToken = ft;
+  if (mode === 'reverse') {
+    const addr = $('#obReverseAddr').value.trim();
+    const i = addr.lastIndexOf(':');
+    if (i <= 0) return setSay('监听地址写成 IP:端口，例如 127.0.0.1:3002', 'err');
+    body.reverseHost = addr.slice(0, i);
+    body.reversePort = Number(addr.slice(i + 1));
+    const rt = $('#obReverseToken').value;
+    if (rt) body.reverseToken = rt;
+  }
+  const btn = $('#obSave');
+  btn.disabled = true;
+  setSay('正在保存连接方式…');
+  const r = await qqApi('onebot', body);
+  btn.disabled = false;
+  if (r && r.ok) {
+    $('#obMode').value = r.mode;
+    $('#obForwardUrl').value = r.forwardUrl || '';
+    $('#obReverseAddr').value = (r.reverseHost || '127.0.0.1') + ':' + r.reversePort;
+    $('#obForwardToken').value = '';
+    $('#obReverseToken').value = '';
+    applyObMode();
+    $('#obState').textContent = obStateText(r);
+    setSay('连接方式已保存，立即生效', 'ok');
+  } else {
+    setSay((r && r.error) || '保存失败，请重试', 'err');
+  }
+}
+
 async function saveSettings() {
   const oldPass = $('#oldPass').value;
   const a = $('#newPass').value, b = $('#newPass2').value;
@@ -1431,6 +1524,8 @@ async function saveSettings() {
 }
 
 $('#setBtn').onclick = openSettings;
+$('#obMode').onchange = applyObMode;
+$('#obSave').onclick = saveOnebot;
 $('#setInitShow').onclick = showInitialPass;
 $('#setConsoleShow').onclick = showConsolePass;
 $('#setClose').onclick = closeSettings;
