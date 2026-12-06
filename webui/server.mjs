@@ -28,7 +28,14 @@ const MIME = {
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'
 };
 
-const log = (...a) => console.log(new Date().toISOString(), ...a);
+// 运行日志只写数据卷里的文件，不写容器标准输出：
+// 容器日志（面板里看的那份）只保留首次启动时打印的网页访问密码。
+const LOG_FILE = path.join(DATA, 'qq-web.log');
+const log = (...a) => {
+  try {
+    fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + a.map(v => String(v)).join(' ') + '\n');
+  } catch {}
+};
 const maskUin = uin => { const s = String(uin || ''); return s.length <= 4 ? '***' : s.slice(0, 3) + '***' + s.slice(-2); };
 
 /* ---------------- 访问密码 ---------------- */
@@ -130,8 +137,8 @@ function bootstrapAuth() {
     fs.mkdirSync(path.dirname(AUTH_CFG), { recursive: true });
     fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret: crypto.randomBytes(32).toString('base64url') }), { mode: 0o600 });
     authCache = undefined;   // 丢掉之前读失败的缓存，否则新密码校验永远不通过
-    // 只有首次生成时把密码输出到日志，之后不再打印
-    log('网页访问密码（首次生成，仅本次显示）：' + pass + '（同时写到 ' + INIT_PASS_FILE + '）');
+    // 明文密码由启动脚本打印到容器日志（仅首次），这里不重复输出
+    log('网页访问密码已生成，配置写入 ' + AUTH_CFG);
     writeInfoFile(pass);
   } catch (e) { log('写访问密码配置失败', e.message); }
 }
