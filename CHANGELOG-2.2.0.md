@@ -36,7 +36,7 @@
 
 ## 兼容与升级
 
-- 从 2.1.2.1 升级可沿用数据卷：`/data/qq-web-auth.json`（网页密码）与 `/data/qq-web-onebot.json`（连接方式）继续有效。
+- 从旧版本升级可沿用数据卷：`/data/qq-web-auth.json`（网页密码）继续有效。
 - 2.2.0 起网页与 NeroNet 的运行输出不再进 `docker logs`，排查问题请改看数据卷里的
   `/data/qq-web.log` 与 `/data/qq-console.log`。
 - 仍只发布 `linux/amd64`；ARM64 需自行用上游 ARM64 基础镜像构建。
