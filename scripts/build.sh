@@ -3,7 +3,7 @@
 # 前置：已按上游 NeroNet-2.2.0-docker.zip 构建出基础镜像（含 QQ，许可不允许再分发）
 set -euo pipefail
 
-BASE_IMAGE="${BASE_IMAGE:-neronet:2.2.0}"
+BASE_IMAGE="${BASE_IMAGE:-neronet:2.2.0-base}"
 IMAGE="${IMAGE:-neronet:2.2.0}"
 cd "$(dirname "$0")/.."
 

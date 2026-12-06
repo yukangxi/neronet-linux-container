@@ -8,12 +8,14 @@
 # 请先按上游说明用 NeroNet-2.2.0-docker.zip 构建出 NeroNet 2.2.0 镜像，
 # 再以它的标签作为 BASE_IMAGE 构建本镜像：
 #
-#   docker build -t neronet:2.2.0 ./NeroNet-2.2.0-docker
-#   docker build --build-arg BASE_IMAGE=neronet:2.2.0 -t neronet:2.2.0 .
+# 基础镜像要与本镜像区分开，否则会覆盖上游 2.2.0 的标签：
+#
+#   docker build -t neronet:2.2.0-base ./NeroNet-2.2.0-docker
+#   docker build --build-arg BASE_IMAGE=neronet:2.2.0-base -t neronet:2.2.0 .
 #
 # 只想用不构建：ghcr.io/yukangxi/neronet-linux-container:2.2.0
 # ============================================================
-ARG BASE_IMAGE=neronet:2.2.0
+ARG BASE_IMAGE=neronet:2.2.0-base
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="NeroNet Linux (with web UI)"

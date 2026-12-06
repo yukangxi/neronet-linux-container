@@ -111,18 +111,18 @@ server {
 ```bash
 # 1. 取上游 2.2.0 的 Docker 构建文件（https://github.com/RinkaSK/NeroNet/releases/tag/v2.2.0）
 #    解压 NeroNet-2.2.0-docker.zip 后按其中的说明构建出基础镜像
-docker build -t neronet:2.2.0 ./NeroNet-2.2.0-docker
+docker build -t neronet:2.2.0-base ./NeroNet-2.2.0-docker
 
 # 2. 用本仓库的叠加层构建
 git clone https://github.com/yukangxi/neronet-linux-container.git
 cd neronet-linux-container
-docker build --build-arg BASE_IMAGE=neronet:2.2.0 -t neronet:2.2.0 .
+docker build --build-arg BASE_IMAGE=neronet:2.2.0-base -t neronet:2.2.0 .
 ```
 
 或直接用脚本：
 
 ```bash
-BASE_IMAGE=neronet:2.2.0 ./scripts/build.sh
+BASE_IMAGE=neronet:2.2.0-base ./scripts/build.sh
 ```
 
 ## 目录结构
