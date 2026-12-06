@@ -1,0 +1,432 @@
+// NeroNet Linux 容器内置网页服务（单实例版）
+// 在容器内直接提供：扫码/聊天页面、OneBot 11 转发、QQ 登录代理转发。
+// 不依赖 docker 命令，也不读写宿主路径；只连容器内的 127.0.0.1:3000 与登录代理的 unix socket。
+import http from 'node:http';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const PORT = Number(process.env.QQ_WEB_PORT || 8080);
+const HOST = process.env.QQ_WEB_HOST || '0.0.0.0';
+const ROOT = process.env.QQ_WEB_ROOT || '/opt/neronet-web';
+const DATA = process.env.QQ_DATA || '/data';
+const AUTH_CFG = process.env.QQ_WEB_AUTH || path.join(DATA, 'qq-web-auth.json');
+const OB_PORT = Number(process.env.QQ_OB_PORT || 3000);
+const AGENT_SOCK = process.env.QQ_AGENT_SOCK || path.join(DATA, '.neronet-login', 'agent.sock');
+const AGENT_QR = process.env.QQ_AGENT_QR || path.join(DATA, '.neronet-login', 'qr.json');
+const COOKIE = 'qqweb';
+const SESSION_TTL = 7 * 24 * 3600 * 1000;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'
+};
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+const maskUin = uin => { const s = String(uin || ''); return s.length <= 4 ? '***' : s.slice(0, 3) + '***' + s.slice(-2); };
+
+/* ---------------- 访问密码 ---------------- */
+let authCache;
+function authCfg() {
+  if (authCache !== undefined) return authCache;
+  try { authCache = JSON.parse(fs.readFileSync(AUTH_CFG, 'utf8')); }
+  catch { authCache = null; }
+  return authCache;
+}
+
+// 宿主访问提示：容器看不到 docker 的端口映射，所以只能给出占位说明，
+// 想写死宿主端口就设置 QQ_WEB_PUBLIC_PORT。
+function publicHint() {
+  const p = String(process.env.QQ_WEB_PUBLIC_PORT || '').trim();
+  return p ? 'http://<宿主机IP>:' + p + '/' : 'http://<宿主机IP>:<你 docker run -p 时写的宿主端口>/';
+}
+
+const INFO_FILE = path.join(DATA, '首次访问信息.txt');
+
+function writeInfoFile(pass) {
+  const lines = [
+    'NeroNet 网页访问信息（首次启动生成，登录后可在页面「设置」里改密码）',
+    '',
+    '容器内地址：http://127.0.0.1:' + PORT + '/',
+    '宿主机地址：' + publicHint(),
+    '访问密码：' + pass,
+    '',
+    'NeroNet 管理界面：http://<宿主机IP>:' + (process.env.QQ_ADMIN_PORT || '5099') + '/',
+    '（管理界面的密码是第一次打开该页面时由 NeroNet 自己设置的，不是上面这个访问密码）'
+  ];
+  try {
+    fs.writeFileSync(INFO_FILE, lines.join('\n') + '\n', { mode: 0o600 });
+    fs.chmodSync(INFO_FILE, 0o600);
+  } catch (e) { log('写首次访问信息失败', e.message); }
+}
+
+// 首次启动：没有配置文件就按环境变量生成一份。
+// 无论密码来自环境变量还是随机生成，都明确打到日志里，方便在面板的容器日志中查看。
+function bootstrapAuth() {
+  if (authCfg()) return;
+  const given = String(process.env.QQ_WEB_PASSWORD || '');
+  const pass = given || crypto.randomBytes(6).toString('base64url');
+  const salt = crypto.randomBytes(16).toString('base64');
+  const hash = crypto.scryptSync(pass, salt, 32).toString('base64');
+  try {
+    fs.mkdirSync(path.dirname(AUTH_CFG), { recursive: true });
+    fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret: crypto.randomBytes(32).toString('base64url') }), { mode: 0o600 });
+    authCache = undefined;   // 丢掉之前读失败的缓存，否则新密码校验永远不通过
+    log('已生成访问密码配置文件 ' + AUTH_CFG);
+    log('网页访问密码（' + (given ? '来自环境变量 QQ_WEB_PASSWORD' : '随机生成') + '）：' + pass);
+    log('容器内访问地址：http://127.0.0.1:' + PORT + '/    宿主机访问：' + publicHint());
+    writeInfoFile(pass);
+  } catch (e) { log('写访问密码配置失败', e.message); }
+}
+
+function checkPass(pass) {
+  const a = authCfg();
+  if (!a || !a.salt || !a.hash) return false;
+  const got = crypto.scryptSync(String(pass), a.salt, 32);
+  const want = Buffer.from(a.hash, 'base64');
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+const signed = payload => crypto.createHmac('sha256', (authCfg() || {}).secret || '').update(payload).digest('base64url');
+function cookieOf(req) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === COOKIE) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+function sessionOk(req) {
+  const a = authCfg();
+  if (!a || !a.secret) return false;
+  const v = cookieOf(req);
+  const dot = v.lastIndexOf('.');
+  if (dot <= 0) return false;
+  const payload = v.slice(0, dot), sig = v.slice(dot + 1);
+  const exp = Number(Buffer.from(payload, 'base64url').toString());
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const want = signed(payload);
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(want));
+}
+function newSession() {
+  const payload = Buffer.from(String(Date.now() + SESSION_TTL)).toString('base64url');
+  return payload + '.' + signed(payload);
+}
+function setCookie(req, res, value, maxAge, path) {
+  const secure = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+  const p = path || (String(req.headers['x-forwarded-prefix'] || '').trim() || '/');
+  res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=' + p + '; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : ''));
+}
+function loginPage(err = '') {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QQ 消息</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; background:#141414; color:#e5eaf3;
+    font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+  form { width:min(100% - 40px, 320px); background:#1d1e1f; border:1px solid #363637;
+    border-radius:16px; padding:26px 22px; }
+  h1 { margin:0 0 4px; font-size:17px; }
+  p { margin:0 0 18px; color:#a3a6ad; font-size:13px; }
+  input { width:100%; box-sizing:border-box; min-height:44px; padding:0 12px; border-radius:10px;
+    border:1px solid #363637; background:#262727; color:inherit; font:inherit; outline:none; }
+  input:focus { border-color:#409eff; box-shadow:0 0 0 3px rgba(64,158,255,.18); }
+  button { margin-top:14px; width:100%; min-height:44px; border:0; border-radius:10px;
+    background:#409eff; color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+  .e { margin-top:12px; color:#ff7b72; font-size:13px; min-height:18px; }
+</style></head><body>
+<form method="post" action="./auth">
+  <h1>QQ 消息</h1>
+  <p>请输入访问密码</p>
+  <input type="password" name="pass" autocomplete="current-password" autofocus required>
+  <button type="submit">进入</button>
+  <div class="e">${err}</div>
+</form></body></html>`;
+}
+
+/* ---------------- OneBot ---------------- */
+let tokenCache = { at: 0, tok: '' };
+function onebotToken() {
+  if (Date.now() - tokenCache.at < 30000) return tokenCache.tok;
+  let tok = String(process.env.QQ_TOKEN || '');
+  try {
+    for (const f of fs.readdirSync(path.join(DATA, 'bot', 'config'))) {
+      if (!/^onebot_.*\.json$/.test(f)) continue;
+      const j = JSON.parse(fs.readFileSync(path.join(DATA, 'bot', 'config', f), 'utf8'));
+      for (const s of ((j.networks && j.networks.httpServers) || [])) {
+        if (s && Number(s.port) === OB_PORT && s.accessToken) tok = String(s.accessToken);
+      }
+    }
+  } catch {}
+  tokenCache = { at: Date.now(), tok };
+  return tok;
+}
+
+function onebot(action, body) {
+  return new Promise(resolve => {
+    const payload = body || '{}';
+    const tok = onebotToken();
+    const q = http.request({
+      host: '127.0.0.1', port: OB_PORT, path: '/' + action, method: 'POST',
+      headers: Object.assign({
+        'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload)
+      }, tok ? { Authorization: 'Bearer ' + tok } : {})
+    }, r => {
+      let out = '';
+      r.setEncoding('utf8');
+      r.on('data', d => { out += d; if (out.length > 4194304) r.destroy(); });
+      r.on('end', () => resolve({ status: r.statusCode || 0, text: out }));
+    });
+    q.on('error', e => resolve({ status: 0, error: e.message }));
+    q.setTimeout(20000, () => { q.destroy(); resolve({ status: 0, error: 'onebot-timeout' }); });
+    q.end(payload);
+  });
+}
+
+/* ---------------- 登录代理（unix socket） ---------------- */
+function agent(agentPath, body) {
+  return new Promise(resolve => {
+    const payload = body || '';
+    const q = http.request({
+      socketPath: AGENT_SOCK, path: agentPath, method: payload ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, r => {
+      let out = '';
+      r.setEncoding('utf8');
+      r.on('data', d => { out += d; if (out.length > 262144) r.destroy(); });
+      r.on('end', () => {
+        try { resolve(JSON.parse(out)); } catch { resolve({ ok: false, error: out.slice(0, 300) || 'agent-empty' }); }
+      });
+    });
+    q.on('error', e => resolve({ ok: false, error: 'agent-unreachable: ' + e.message }));
+    q.setTimeout(10000, () => { q.destroy(); resolve({ ok: false, error: 'agent-timeout' }); });
+    q.end(payload || undefined);
+  });
+}
+
+/* ---------------- 小工具 ---------------- */
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body)
+  });
+  res.end(body);
+}
+
+const CACHE_TTL = {
+  get_login_info: 10000,
+  get_group_list: 30000,
+  get_friend_list: 30000,
+  get_group_msg_history: 3000,
+  get_friend_msg_history: 3000
+};
+const cache = new Map();
+function dropCache(prefix) {
+  for (const k of cache.keys()) if (!prefix || k.startsWith(prefix)) cache.delete(k);
+}
+
+async function qrJson() {
+  try {
+    const j = JSON.parse(fs.readFileSync(AGENT_QR, 'utf8'));
+    if (!Array.isArray(j.matrix) || !j.matrix.length) return { state: 'none', rows: null };
+    const at = Number(j.at) || 0;
+    const ttl = Number(j.expireTime) || 120;
+    const left = Math.round((at + ttl * 1000 - Date.now()) / 1000);
+    if (left <= 0) return { state: 'expired', message: '二维码已过期，点刷新重新出码', at: new Date(at).toISOString(), age: -left, rows: null };
+    return {
+      state: 'ok', at: new Date(at).toISOString(), age: Math.round((Date.now() - at) / 1000),
+      left, size: j.size, rows: j.matrix.map(row => row.map(v => (v ? '1' : '0')).join(''))
+    };
+  } catch { return { state: 'none', rows: null }; }
+}
+
+async function readBody(req, limit = 8192) {
+  let body = '';
+  for await (const chunk of req) { body += chunk; if (body.length > limit) break; }
+  return body;
+}
+
+/* ---------------- 路由 ---------------- */
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const p = url.pathname;
+
+  if (p === '/auth') {
+    if (req.method !== 'POST') { res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('method not allowed'); }
+    const pass = new URLSearchParams(await readBody(req, 4096)).get('pass') || '';
+    if (!checkPass(pass)) {
+      log('登录失败', req.socket.remoteAddress);
+      res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(loginPage('密码不正确'));
+    }
+    log('登录成功', req.socket.remoteAddress);
+    setCookie(req, res, newSession(), Math.floor(SESSION_TTL / 1000));
+    res.writeHead(302, { Location: './', 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  if (p === '/logout') {
+    setCookie(req, res, '', 0);
+    res.writeHead(302, { Location: './', 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  if (!sessionOk(req)) {
+    if (req.method === 'GET' && String(req.headers.accept || '').includes('text/html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(loginPage());
+    }
+    return sendJson(res, 401, { state: 'unauthorized', message: '请先登录' });
+  }
+
+  // ---- 页面设置：访问地址信息 ----
+  if (p === '/qq/info') {
+    return sendJson(res, 200, {
+      ok: true,
+      webPort: PORT,
+      adminPort: Number(process.env.QQ_ADMIN_PORT || 5099),
+      hostHint: publicHint(),
+      prefix: String(req.headers['x-forwarded-prefix'] || '')
+    });
+  }
+
+  // ---- 页面设置：修改访问密码（校验旧密码，成功后轮换会话密钥）----
+  if (p === '/qq/passwd') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '请用 POST 提交' });
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 4096)) || '{}'); } catch { body = {}; }
+    const oldPass = String(body.old || '');
+    const newPass = String(body.new || '');
+    if (!checkPass(oldPass)) return sendJson(res, 400, { ok: false, error: '当前密码不正确' });
+    if (newPass.length < 6) return sendJson(res, 400, { ok: false, error: '新密码至少 6 位' });
+    if (newPass.length > 128) return sendJson(res, 400, { ok: false, error: '新密码太长了' });
+    const salt = crypto.randomBytes(16).toString('base64');
+    const hash = crypto.scryptSync(newPass, salt, 32).toString('base64');
+    const secret = crypto.randomBytes(32).toString('base64url');
+    try {
+      fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret }), { mode: 0o600 });
+      authCache = undefined;
+      // 换了密钥，其它设备上的登录全部失效；当前这台重新签一个，避免自己被踢下线
+      setCookie(req, res, newSession(), Math.floor(SESSION_TTL / 1000));
+      log('访问密码已修改，其他设备的登录已失效');
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      log('修改访问密码失败', e.message);
+      return sendJson(res, 500, { ok: false, error: '写入失败，请检查数据卷权限' });
+    }
+  }
+
+  // ---- QQ 登录 ----
+  if (p.startsWith('/qq/')) {
+    const action = p.slice(4);
+    const raw = await readBody(req);
+    let q = {};
+    try { q = JSON.parse(raw || '{}'); } catch { q = null; }
+    if (!q || typeof q !== 'object') return sendJson(res, 400, { ok: false, error: 'bad-request' });
+
+    if (action === 'login') {
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      const md5 = String(q.passwordMd5 || '').toLowerCase();
+      if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: '请填写正确的 QQ 号' });
+      if (!/^[0-9a-f]{32}$/.test(md5)) return sendJson(res, 400, { ok: false, error: '请填写密码' });
+      const payload = { uin, passwordMd5: md5 };
+      const sig = String(q.proofWaterSig || '').slice(0, 2048);
+      if (sig) {
+        payload.proofWaterSig = sig;
+        payload.proofWaterRand = String(q.proofWaterRand || '').slice(0, 512);
+        payload.proofWaterSid = String(q.proofWaterSid || '').slice(0, 512);
+      }
+      log('QQ 账密登录 uin=' + maskUin(uin), 'proofSig=' + (sig ? 'Y' : 'N'));
+      return sendJson(res, 200, await agent('/login', JSON.stringify(payload)));
+    }
+    if (action === 'state') return sendJson(res, 200, await agent('/state', ''));
+    if (action === 'quick_list') return sendJson(res, 200, await agent('/quick/list', '{}'));
+    if (action === 'quick_login') {
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
+      log('QQ 快捷登录 uin=' + maskUin(uin));
+      return sendJson(res, 200, await agent('/quick/login', JSON.stringify({ uin })));
+    }
+    if (action === 'verify_qr') {
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
+      log('QQ 取验证二维码 uin=' + maskUin(uin));
+      return sendJson(res, 200, await agent('/verify/qr', JSON.stringify({ uin })));
+    }
+    if (action === 'verify_page_qr') {
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
+      return sendJson(res, 200, await agent('/verify/o3', JSON.stringify({ uin })));
+    }
+    if (action === 'verify_guarantee') {
+      const restart = !!q.restart;
+      return sendJson(res, 200, await agent('/verify/guarantee', JSON.stringify({ restart })));
+    }
+    return sendJson(res, 404, { ok: false, error: 'not-found' });
+  }
+
+  // ---- OneBot 转发 ----
+  if (p.startsWith('/api/')) {
+    const action = p.slice(5);
+    if (!/^[a-z_][a-z0-9_]{1,40}$/.test(action)) return sendJson(res, 400, { status: 'failed', retcode: -1, message: 'bad-action' });
+    const body = (await readBody(req, 262144)) || '{}';
+    const ttl = CACHE_TTL[action];
+    const key = action + '|' + body;
+    if (ttl) {
+      const hit = cache.get(key);
+      if (hit && Date.now() - hit.at < ttl) {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Cache': 'HIT' });
+        return res.end(hit.text);
+      }
+    }
+    const r = await onebot(action, body);
+    if (!r.status) {
+      log('api fail', action, r.error);
+      return sendJson(res, 502, { status: 'failed', retcode: -1, message: 'qq-unreachable' });
+    }
+    const okJson = r.status === 200 && r.text.indexOf('"status":"failed"') < 0;
+    if (okJson && ttl) cache.set(key, { at: Date.now(), text: r.text });
+    if (action.startsWith('send_')) dropCache('');
+    res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Cache': 'MISS' });
+    return res.end(r.text);
+  }
+
+  // ---- 登录二维码（登录代理直出矩阵）----
+  if (p === '/qr.json' || p === '/shot.png') {
+    const j = await qrJson();
+    if (p === '/qr.json') return sendJson(res, 200, j);
+    if (!j.rows) {
+      res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(j.message || '还没有二维码，请点刷新二维码');
+    }
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-QR-State': j.state });
+    return res.end(j.rows.join('\n') + '\n');
+  }
+
+  // ---- 静态页面 ----
+  let rel = decodeURIComponent(p);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  const file = path.join(ROOT, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+  if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('not found'); }
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      'Cache-Control': file.endsWith('index.html') ? 'no-store' : 'public, max-age=3600'
+    });
+    res.end(data);
+  });
+});
+
+bootstrapAuth();
+server.listen(PORT, HOST, () => {
+  log('QQ 网页服务已启动');
+  log('  容器内访问：http://127.0.0.1:' + PORT + '/');
+  log('  宿主机访问：' + publicHint());
+  log('  NeroNet 管理界面（首次打开时自行设置密码）：http://<宿主机IP>:' + (process.env.QQ_ADMIN_PORT || '5099') + '/');
+  log('  访问密码可在页面右上角「设置」里修改');
+});

@@ -1,0 +1,7 @@
+*.log
+creds.log
+auth.json
+qq-web-auth.json
+.env
+*.bak-*
+node_modules/

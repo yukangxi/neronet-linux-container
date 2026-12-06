@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#141414" id="themeColor">
+<title>QQ 消息</title>
+<script>
+/* 首屏前定好主题，避免先画深色再跳亮色 */
+(function () {
+  try {
+    var t = localStorage.getItem('qq-theme');
+    if (t !== 'light' && t !== 'dark') {
+      t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.classList.toggle('theme-light', t === 'light');
+    var m = document.getElementById('themeColor');
+    if (m) m.setAttribute('content', t === 'light' ? '#eef2f8' : '#141414');
+  } catch (e) {}
+})();
+</script>
+<style>
+  :root {
+    --bg:#141414; --bg2:#0d0e10; --panel:#1d1e1f; --panel2:#262727; --line:#363637;
+    --text:#e5eaf3; --dim:#a3a6ad; --accent:#409eff; --accent-text:#fff;
+    --ok:#3ecf8e; --warn:#e5a008; --err:#f2555a;
+    --msg:#262727;
+    --radius:18px; --radius-sm:10px; --ctrl:44px;
+    --glass:rgba(26,28,32,.62); --glass-2:rgba(40,42,48,.52);
+    --glass-brd:rgba(255,255,255,.09);
+    --glow1:rgba(64,158,255,.42); --glow2:rgba(126,92,255,.34); --glow3:rgba(0,196,180,.26);
+    --blur:blur(18px) saturate(160%);
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  html[data-theme="dark"] { color-scheme: dark; }
+  html[data-theme="light"], html.theme-light {
+    color-scheme: only light;
+    --bg:#eef2f8; --bg2:#f7f9fc; --panel:#ffffff; --panel2:#f0f2f5; --line:#dcdfe6;
+    --text:#303133; --dim:#6b7280; --accent:#337ecc; --accent-text:#fff;
+    --ok:#12a05c; --warn:#a86b00; --err:#c8353a;
+    --msg:#eef1f6;
+    --glass:rgba(255,255,255,.72); --glass-2:rgba(255,255,255,.6);
+    --glass-brd:rgba(15,23,42,.07);
+    --glow1:rgba(51,126,204,.26); --glow2:rgba(126,92,255,.2); --glow3:rgba(0,180,166,.18);
+    --shadow:0 10px 26px rgba(15,23,42,.10);
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root { --glass:rgba(29,30,31,.96); --glass-2:rgba(38,39,39,.96); }
+    html[data-theme="light"], html.theme-light { --glass:rgba(255,255,255,.96); --glass-2:rgba(240,242,245,.96); }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background:var(--bg2); }
+  html, body {
+    margin:0; height:100%; color:var(--text);
+    font:15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, Helvetica, sans-serif;
+    overscroll-behavior:none;
+  }
+  body {
+    position:relative; isolation:isolate;
+    display:flex; flex-direction:column; height:100dvh;
+    background:linear-gradient(180deg, var(--bg), var(--bg2));
+    transition: background .18s ease, color .18s ease;
+  }
+  body::before {
+    content:""; position:fixed; inset:-25%; z-index:-1; pointer-events:none;
+    background:
+      radial-gradient(40% 34% at 18% 12%, var(--glow1), transparent 70%),
+      radial-gradient(38% 32% at 88% 8%, var(--glow2), transparent 70%),
+      radial-gradient(46% 38% at 66% 96%, var(--glow3), transparent 72%);
+    filter:blur(60px);
+  }
+
+  /* ---------- 通用控件 ---------- */
+  button {
+    min-height:var(--ctrl); padding:0 16px;
+    border:1px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--panel2); color:var(--text);
+    font:500 14px/1 -apple-system, "PingFang SC", "Microsoft YaHei", Helvetica, sans-serif;
+    cursor:pointer;
+    transition: background .16s ease, border-color .16s ease, color .16s ease, transform .1s ease, opacity .16s ease;
+  }
+  button:active:not(:disabled) { transform:translateY(1px); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  @media (hover:hover) {
+    button:hover:not(:disabled) { border-color:var(--accent); }
+    button.btn-primary:hover:not(:disabled) { filter:brightness(1.07); }
+  }
+  button.btn-primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+  .icon-btn { width:var(--ctrl); padding:0; display:grid; place-items:center; }
+  .icon-btn svg { grid-area:1/1; width:18px; height:18px; }
+  html[data-theme="dark"] .ico-moon { display:none; }
+  html[data-theme="light"] .ico-sun { display:none; }
+  input, textarea {
+    color:var(--text); background:var(--panel2);
+    border:1px solid var(--line); border-radius:var(--radius-sm);
+    font:inherit; outline:none;
+    transition: border-color .16s ease, box-shadow .16s ease;
+  }
+  input:focus, textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(79,140,255,.18); }
+  ::placeholder { color:var(--dim); }
+
+  /* ---------- 顶栏 ---------- */
+  header {
+    flex:0 0 auto; display:flex; align-items:center; gap:11px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background:var(--glass); border-bottom:1px solid var(--glass-brd);
+    -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  }
+  header .dot {
+    width:10px; height:10px; border-radius:50%; background:var(--dim);
+    box-shadow:0 0 0 4px rgba(128,128,128,.12); flex:0 0 auto;
+    transition: background .2s ease, box-shadow .2s ease;
+  }
+  header .dot.on { background:var(--ok); box-shadow:0 0 0 4px rgba(62,207,142,.16); }
+  header .title { font-weight:600; font-size:16px; letter-spacing:.2px; }
+  header .sub { color:var(--dim); font-size:12px; margin-top:1px; }
+  header .actions { margin-left:auto; display:flex; gap:8px; }
+  header .actions button { padding:0 14px; font-size:13px; }
+  header .actions .icon-btn { padding:0; }
+
+  #main { flex:1 1 auto; display:flex; min-height:0; }
+  /* 没登录时右侧聊天区不占位，登录卡片独占整页 */
+  #main.login #chat { display:none; }
+
+  /* ---------- 会话列表 ---------- */
+  #list { flex:1 1 100%; display:flex; flex-direction:column; min-height:0; }
+  #search { margin:10px 14px; padding:0 12px; min-height:var(--ctrl); font-size:14px; }
+  #convos { flex:1 1 auto; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-bottom:20px; }
+  .tabbar { display:flex; gap:8px; padding:0 14px 6px; }
+  .tabbar button { flex:1; font-size:13px; }
+  .tabbar button.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+  .item { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item:active { background:var(--panel2); }
+  @media (hover:hover) { .item:hover { background:var(--glass-2); } }
+  .avatar {
+    flex:0 0 auto; width:38px; height:38px; border-radius:calc(var(--radius-sm) + 1px);
+    background:var(--panel2); color:var(--dim); display:grid; place-items:center;
+    font-size:14px; overflow:hidden;
+  }
+  .avatar img { width:100%; height:100%; object-fit:cover; }
+  .meta { min-width:0; flex:1 1 auto; }
+  .meta .name { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta .id { color:var(--dim); font-size:12px; margin-top:1px; }
+
+  /* ---------- 聊天 ---------- */
+  #chat { flex:1 1 100%; display:none; flex-direction:column; min-height:0; }
+  #chat.on { display:flex; }
+  #list.off { display:none; }
+  #chatHead {
+    flex:0 0 auto; display:flex; align-items:center; gap:10px;
+    padding:10px 14px; background:var(--glass); border-bottom:1px solid var(--glass-brd);
+    -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+  }
+  #chatHead button { font-size:14px; padding:0 12px; }
+  #chatHead .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #msgs { flex:1 1 auto; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:78%; padding:9px 13px; border-radius:var(--radius-sm); background:var(--msg); word-break:break-word; white-space:pre-wrap; }
+  .msg.me { align-self:flex-end; background:var(--accent); color:var(--accent-text); }
+  .msg .who { display:block; color:var(--accent); font-size:11px; margin-bottom:2px; }
+  .msg.me .who { color:rgba(255,255,255,.8); }
+  .hint { color:var(--dim); font-size:13px; text-align:center; padding:16px; line-height:1.8; }
+
+  /* ---------- 登录 ---------- */
+  #loginView {
+    flex:1 1 100%; display:none; flex-direction:column; align-items:center;
+    min-height:0; overflow-y:auto; padding:26px 18px 46px;
+  }
+  #loginView.on { display:flex; }
+  .hero { text-align:center; max-width:400px; margin:2px auto 22px; }
+  .hero h1 { font-size:21px; margin:0 0 8px; letter-spacing:.2px; }
+  .hero p { margin:0; color:var(--dim); font-size:13px; line-height:1.8; }
+  .card {
+    width:min(100%, 380px); padding:18px 18px 20px;
+    background:var(--glass); border:1px solid var(--glass-brd); border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
+    display:flex; flex-direction:column; align-items:center;
+  }
+  .ltabs { display:flex; gap:6px; width:100%; padding:4px; margin-bottom:18px;
+    background:var(--panel2); border-radius:12px; }
+  .ltabs button { flex:1 1 0; min-height:38px; font-size:13px; border:0; background:transparent; border-radius:9px; padding:0 6px; }
+  .ltabs button.on { background:var(--accent); color:var(--accent-text); font-weight:600; }
+  @media (hover:hover) { .ltabs button:hover:not(.on) { border:0; background:var(--glass-2); } }
+  .lpage { display:none; width:100%; flex-direction:column; align-items:center; }
+  .lpage.on { display:flex; }
+  .lpage .lead { font-size:14px; color:var(--text); text-align:center; margin:0 0 4px; font-weight:600; }
+  .lpage .desc { font-size:12.5px; color:var(--dim); text-align:center; margin:0 0 16px; line-height:1.75; }
+
+  /* 二维码：只有码本身是白色绘制区，其余与页面背景融合 */
+  .qrCard {
+    width:min(100%, 246px, 52vh); aspect-ratio:1;
+    background:transparent; border:0; box-shadow:none; padding:0;
+    display:grid; place-items:center;
+  }
+  #qr, #vQr { display:none; width:100%; height:100%; background:#fff; overflow:hidden; }
+  #qr.on, #vQr.on { display:grid; }
+  #qr i, #vQr i { display:block; }
+  #qrImg { display:none; width:100%; height:100%; object-fit:contain; background:#fff; -webkit-touch-callout:default; }
+  #qrImg.on { display:block; }
+  .qrCard .ph { color:var(--dim); font-size:13.5px; text-align:center; padding:0 24px; line-height:1.9; white-space:pre-line; }
+  .qrCard:not(.blank) .ph { display:none; }
+
+  .bar { margin-top:18px; display:flex; gap:10px; width:100%; justify-content:center; }
+  .bar button { flex:1 1 0; max-width:190px; }
+  .state { color:var(--dim); font-size:12.5px; margin-top:12px; text-align:center; min-height:18px; line-height:1.7; }
+  .state.err { color:var(--err); }
+  .state.ok { color:var(--ok); }
+  .state.warn { color:var(--warn); }
+  .tip { color:var(--dim); font-size:12px; margin-top:14px; text-align:center; line-height:1.8; max-width:340px; }
+
+  .fields { width:100%; display:flex; flex-direction:column; gap:12px; }
+  .fld { display:flex; flex-direction:column; gap:6px; }
+  .fld span { font-size:12px; color:var(--dim); }
+  .fld input { min-height:var(--ctrl); padding:0 12px; width:100%; }
+  .fields button { width:100%; }
+  .row2 { display:flex; gap:10px; width:100%; }
+  .row2 button { flex:1 1 0; }
+  .vTip { color:var(--dim); font-size:12.5px; line-height:1.8; text-align:center; }
+  .vTip a { color:var(--accent); word-break:break-all; }
+
+  /* 需要手机确认时的弹窗 */
+  .vmodal { position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; padding:20px;
+    background:rgba(0,0,0,.55); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+  .vmodal[hidden] { display:none; }
+  .vmodalCard {
+    position:relative; width:min(100%, 340px); max-height:calc(100dvh - 40px); overflow-y:auto;
+    padding:24px 20px 18px; display:flex; flex-direction:column; gap:10px; align-items:center;
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
+  }
+  .vmodalCard h2 { font-size:16px; margin:0; text-align:center; }
+  .vmodalCard .qrCard { width:min(100%, 224px); margin-top:2px; }
+  .vmodalCard .bar button { font-size:12.5px; padding:0 8px; }
+  .vclose { position:absolute; top:6px; right:6px; width:34px; min-height:34px; height:34px; padding:0;
+    font-size:20px; line-height:1; border:0; background:transparent; color:var(--dim); }
+  .vclose:hover { color:var(--text); }
+
+  /* 登录成功后的过渡层 */
+  .busy { position:fixed; inset:0; z-index:90; display:grid; place-items:center;
+    background:rgba(10,12,16,.72); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+  .busy[hidden] { display:none; }
+  .busyCard { display:flex; flex-direction:column; align-items:center; gap:16px; color:#fff;
+    background:rgba(30,32,38,.86); border:1px solid rgba(255,255,255,.12);
+    border-radius:var(--radius); padding:26px 30px; box-shadow:var(--shadow); max-width:min(86vw,340px); }
+  .busyCard .t { font-size:14px; text-align:center; line-height:1.7; }
+  .spin { width:26px; height:26px; border-radius:50%; border:3px solid rgba(255,255,255,.22);
+    border-top-color:#fff; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  footer { flex:0 0 auto; display:flex; gap:8px; align-items:flex-end;
+    padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+    background:var(--glass); border-top:1px solid var(--glass-brd);
+    -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
+  #input { flex:1 1 auto; min-height:var(--ctrl); max-height:120px; resize:none; padding:10px 12px; }
+  #send { flex:0 0 auto; min-width:66px; padding:0 18px; }
+  #send:disabled { background:var(--panel2); color:var(--dim); }
+
+  * { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-thumb { background:var(--line); border-radius:6px; border:2px solid transparent; background-clip:padding-box; }
+  @media (hover:hover) { ::-webkit-scrollbar-thumb:hover { background:var(--dim); background-clip:padding-box; } }
+
+  /* ---------- 双端：桌面双栏 / 移动端单栏 ---------- */
+  #chatEmpty { display:none; }
+  @media (min-width:900px) {
+    #list { flex:0 0 340px; max-width:340px; border-right:1px solid var(--glass-brd);
+      background:var(--glass); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur); }
+    #list.off { display:flex; }
+    #chat { display:flex; flex:1 1 auto; }
+    #back { display:none; }
+    .msg { max-width:min(72%,680px); }
+    #msgs { padding:18px 22px; }
+    #loginView { padding:40px 24px; }
+    #chat:not(.on) #chatHead, #chat:not(.on) footer, #chat:not(.on) #msgs { display:none; }
+    #chat:not(.on) #chatEmpty { display:block; margin:auto; }
+  }
+  @media (pointer:coarse) {
+    button, #search, #input, .item { min-height:46px; }
+  }
+
+  /* 设置面板 */
+  .setCard { width:min(100%, 420px); align-items:stretch; gap:14px; }
+  .setCard h2 { text-align:left; font-size:16px; }
+  .setRow { display:flex; flex-direction:column; gap:6px; }
+  .setRow label { font-size:12.5px; color:var(--dim); }
+  .setRow input { min-height:42px; padding:0 12px; border-radius:10px; border:1px solid var(--line);
+    background:var(--input-bg, var(--panel-2, #1b1c1d)); color:var(--text); font:inherit; outline:none; }
+  .setRow input:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(64,158,255,.16); }
+  .setNote { font-size:12.5px; line-height:1.7; color:var(--dim); }
+  .setNote code { font-size:12px; padding:1px 5px; border-radius:5px; background:rgba(127,127,127,.16); }
+  .setNote a { color:var(--accent); word-break:break-all; }
+  .setMsg { font-size:13px; min-height:18px; }
+  .setMsg.ok { color:#3fb950; } .setMsg.err { color:#ff7b72; }
+  .setCard .bar { display:flex; gap:8px; }
+  .setCard .bar button { flex:1; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="dot" id="stateDot"></div>
+  <div>
+    <div class="title" id="meName">QQ 消息</div>
+    <div class="sub" id="meSub">正在连接…</div>
+  </div>
+  <div class="actions">
+    <button id="reload" type="button">刷新</button>
+    <button id="setBtn" class="icon-btn" type="button" aria-label="设置" title="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5 8.9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+    <button id="themeBtn" class="icon-btn" type="button" aria-label="切换到亮色模式" title="切换到亮色模式">
+      <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="main" class="login">
+  <div id="list">
+    <input id="search" placeholder="搜索群或好友">
+    <div class="tabbar">
+      <button data-tab="group" class="on" type="button">群聊</button>
+      <button data-tab="friend" type="button">好友</button>
+    </div>
+    <div id="convos"><div class="hint">正在读取会话…</div></div>
+  </div>
+
+  <div id="loginView">
+    <div class="hero">
+      <h1>登录你的 QQ</h1>
+      <p>登录后可以在网页里查看和发送消息，和手机上看到的是同一份聊天记录。</p>
+    </div>
+
+    <div class="card">
+      <div class="ltabs">
+        <button type="button" data-page="qr" class="on">手机扫码</button>
+        <button type="button" data-page="pwd">账号密码</button>
+        <button type="button" data-page="quick">一键登录</button>
+      </div>
+
+      <section class="lpage on" id="pageQr">
+        <p class="lead">用手机 QQ 扫一扫</p>
+        <p class="desc">打开手机 QQ，点右上角的「+」，选择「扫一扫」，对准下面的二维码即可。</p>
+        <div class="qrCard blank" id="qrCard">
+          <div id="qr"></div>
+          <img id="qrImg" alt="登录二维码">
+          <div class="ph" id="qrPh">点下面的按钮，生成登录二维码</div>
+        </div>
+        <div class="bar">
+          <button id="refreshShot" class="btn-primary" type="button">获取二维码</button>
+        </div>
+        <div class="state" id="shotState"></div>
+        <div class="tip">二维码大约两分钟内有效。过期了不用急，点「获取二维码」换一张就行。</div>
+      </section>
+
+      <section class="lpage" id="pagePwd">
+        <p class="lead">用 QQ 号和密码登录</p>
+        <p class="desc">如果这台电脑第一次登录这个 QQ，手机会要求你确认一次，这是 QQ 的安全检查，正常操作。</p>
+        <div class="fields">
+          <label class="fld"><span>QQ 号</span>
+            <input id="pwdUin" inputmode="numeric" autocomplete="username" placeholder="例如 10001"></label>
+          <label class="fld"><span>密码</span>
+            <input id="pwdPass" type="password" autocomplete="current-password" placeholder="QQ 密码"></label>
+          <button id="pwdBtn" class="btn-primary" type="button">登录</button>
+        </div>
+        <div class="state" id="pwdState"></div>
+        <div class="vTip" id="proofBox" hidden>
+          QQ 觉得这次登录有风险，需要先做一次安全验证：
+          <a id="proofLink" target="_blank" rel="noopener noreferrer">在新窗口完成验证</a>
+          <div class="row2" style="margin-top:8px">
+            <button id="capStart" class="btn-primary" type="button">在这里验证</button>
+            <button id="proofCheck" type="button">我已完成验证</button>
+          </div>
+          <div class="state" id="proofState"></div>
+        </div>
+        <div class="tip">密码只在你自己的浏览器里变成一串校验码再发出去，我们不会保存你的密码。</div>
+      </section>
+
+      <section class="lpage" id="pageQuick">
+        <p class="lead">一键登录</p>
+        <p class="desc">这台电脑上的 QQ 以前登录过的账号，点一下就能继续使用。</p>
+        <div class="fields" id="quickList"><div class="hint">正在读取本机账号…</div></div>
+        <div class="bar">
+          <button id="quickRefresh" type="button">刷新列表</button>
+        </div>
+        <div class="state" id="quickState"></div>
+        <div class="tip">如果列表是空的，请先在上面的「手机扫码」或「账号密码」里登录一次。</div>
+      </section>
+    </div>
+  </div>
+
+  <div id="chat">
+    <div class="hint" id="chatEmpty">从左边选一个群或好友，就能看到聊天记录</div>
+    <div id="chatHead">
+      <button id="back" type="button">返回</button>
+      <div class="name" id="chatName"></div>
+    </div>
+    <div id="msgs"><div class="hint">正在读取消息…</div></div>
+    <footer>
+      <textarea id="input" rows="1" placeholder="输入消息…"></textarea>
+      <button id="send" class="btn-primary" disabled>发送</button>
+    </footer>
+  </div>
+</div>
+
+<!-- 手机确认登录：扫码确认后自动完成登录 -->
+<div class="vmodal" id="vModal" hidden>
+  <div class="vmodalCard" role="dialog" aria-modal="true" aria-labelledby="verifyTitle">
+    <button class="vclose" id="vClose" type="button" aria-label="关闭">&times;</button>
+    <h2 id="verifyTitle">请在手机上确认这次登录</h2>
+    <div class="vTip" id="verifyTip">用手机 QQ「扫一扫」下面的二维码，然后在手机上点「确认登录」。</div>
+    <div class="qrCard blank" id="vQrCard">
+      <div id="vQr"></div>
+      <div class="ph" id="vQrPh">正在生成二维码…</div>
+    </div>
+    <div class="bar">
+      <button id="vQrBtn" type="button">换一张二维码</button>
+      <button id="verifyAgain" class="btn-primary" type="button">我已经确认了</button>
+    </div>
+    <div class="state" id="verifyState"></div>
+    <div class="vTip">确认后页面会自动进入聊天界面，不用再点其他东西。</div>
+  </div>
+</div>
+
+
+<!-- 设置：访问地址、修改访问密码、NeroNet 管理端入口 -->
+<div class="vmodal" id="setModal" hidden>
+  <div class="vmodalCard setCard" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <button class="vclose" id="setClose" type="button" aria-label="关闭">&times;</button>
+    <h2 id="setTitle">设置</h2>
+
+    <div class="setRow">
+      <label>当前访问地址</label>
+      <div class="setNote" id="setAddr">读取中…</div>
+    </div>
+
+    <div class="setRow">
+      <label for="oldPass">当前访问密码</label>
+      <input id="oldPass" type="password" autocomplete="current-password" placeholder="输入现在的密码">
+    </div>
+    <div class="setRow">
+      <label for="newPass">新密码</label>
+      <input id="newPass" type="password" autocomplete="new-password" placeholder="至少 6 位">
+    </div>
+    <div class="setRow">
+      <label for="newPass2">再输一次新密码</label>
+      <input id="newPass2" type="password" autocomplete="new-password" placeholder="确认新密码">
+    </div>
+    <div class="bar">
+      <button id="setCancel" type="button">取消</button>
+      <button id="setSave" class="btn-primary" type="button">保存新密码</button>
+    </div>
+    <div class="setMsg" id="setMsg"></div>
+
+    <div class="setNote" id="setAdmin"></div>
+  </div>
+</div>
+
+<div class="busy" id="busy" hidden>
+  <div class="busyCard">
+    <div class="spin"></div>
+    <div class="t" id="busyText">登录成功，正在打开你的聊天…</div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const BASE = location.pathname.replace(/(index\.html)?$/, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(action, params = {}) {
+  try {
+    const r = await fetch(BASE + 'api/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params)
+    });
+    const t = await r.text();
+    try { return JSON.parse(t); } catch { return { status: 'failed', message: t.slice(0, 200) }; }
+  } catch (e) {
+    return { status: 'failed', message: String(e.message || e) };
+  }
+}
+
+async function qqApi(action, payload) {
+  try {
+    const r = await fetch(BASE + 'qq/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {})
+    });
+    const t = await r.text();
+    try { return JSON.parse(t); } catch { return { ok: false, error: t.slice(0, 200) }; }
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- 主题 ---------- */
+const root = document.documentElement;
+const themeBtn = $('#themeBtn');
+const mq = matchMedia('(prefers-color-scheme: light)');
+function savedTheme() {
+  try { const t = localStorage.getItem('qq-theme'); return t === 'light' || t === 'dark' ? t : null; }
+  catch { return null; }
+}
+function applyTheme(t, remember) {
+  root.setAttribute('data-theme', t);
+  root.classList.toggle('theme-light', t === 'light');
+  root.style.colorScheme = t === 'light' ? 'only light' : 'dark';
+  $('#themeColor').setAttribute('content', t === 'light' ? '#eef2f8' : '#141414');
+  const next = t === 'light' ? '暗色' : '亮色';
+  themeBtn.setAttribute('aria-label', '切换到' + next + '模式');
+  themeBtn.title = '切换到' + next + '模式';
+  if (remember) { try { localStorage.setItem('qq-theme', t); } catch {} }
+}
+applyTheme(savedTheme() || (mq.matches ? 'light' : 'dark'), false);
+themeBtn.addEventListener('click', () => {
+  applyTheme(root.getAttribute('data-theme') === 'light' ? 'dark' : 'light', true);
+});
+mq.addEventListener('change', e => { if (!savedTheme()) applyTheme(e.matches ? 'light' : 'dark', false); });
+
+/* ---------- 状态 ---------- */
+let me = null, groups = [], friends = [], tab = 'group', current = null;
+let msgTimer = null, lastMsgId = 0, qrLoaded = false;
+
+function setMe(text, sub, online) {
+  if (text) $('#meName').textContent = text;
+  $('#meSub').textContent = sub || '';
+  $('#stateDot').classList.toggle('on', !!online);
+}
+
+/* 登录成功后：等到能读到自己的账号信息，再打开聊天界面 */
+let enterTimer = null;
+function busy(on, text) {
+  $('#busy').hidden = !on;
+  if (text) $('#busyText').textContent = text;
+  document.body.style.overflow = on ? 'hidden' : '';
+}
+
+async function fetchMe() {
+  const r = await api('get_login_info');
+  if (r && r.status === 'ok' && r.data) return r.data;
+  return null;
+}
+
+function showMain(data) {
+  me = data;
+  setMe(me.nickname || String(me.user_id), '已登录 · QQ ' + me.user_id, true);
+  busy(false);
+  showLogin(false);
+  loadConvos();
+}
+
+async function enterMain() {
+  busy(true, '登录成功，正在打开你的聊天…');
+  for (let i = 0; i < 30; i++) {
+    const data = await fetchMe();
+    if (data) { showMain(data); return; }
+    await sleep(800);
+  }
+  busy(false);
+  showLogin(true);
+  setPwdState('QQ 这边已经登录成功了，但读取账号信息有点慢，请点右上角「刷新」再试一次。', 'warn');
+  setMe('QQ 消息', '已登录，等待读取账号信息…', false);
+}
+
+/* 页面打开时判断要不要显示登录框。
+   先问一句「QQ 那边登录没有」，这个回答很快；
+   如果已经登录，再等账号信息（刚登录完的头几秒可能要 3 秒以上）。 */
+async function loadMe(attempts = 5) {
+  const r = await qqApi('state', {});
+  const st = (r && r.state) || {};
+  const known = !!(r && r.ok);
+  if (known && !st.loggedIn && !st.userLoggedIn) {
+    me = null;
+    setMe('QQ 消息', '未登录', false);
+    showLogin(true);
+    return false;
+  }
+  busy(true, '正在打开你的聊天…');
+  for (let i = 0; i < attempts; i++) {
+    const data = await fetchMe();
+    if (data) { showMain(data); return true; }
+    if (i + 1 < attempts) await sleep(1000);
+  }
+  busy(false);
+  me = null;
+  setMe('QQ 消息', '已登录，等待读取账号信息…', false);
+  showLogin(true);
+  return false;
+}
+
+/* ---------- 二维码绘制 ----------
+   服务端只给 0/1 方块表，这里画成 DOM 方块（同时产出一张 PNG 便于长按保存） */
+const qrCard = $('#qrCard'), qrGrid = $('#qr'), qrImg = $('#qrImg'), shotState = $('#shotState');
+const QUIET = 4;                       // 静区：扫码器需要四周留白
+let qrRows = null;
+
+function paintImg(rows) {
+  try {
+    const n = rows.length, total = n + QUIET * 2, cell = 8;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = total * cell;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.fillStyle = '#000';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (rows[r][c] === '1') g.fillRect((c + QUIET) * cell, (r + QUIET) * cell, cell, cell);
+      }
+    }
+    const url = cv.toDataURL('image/png');
+    if (!url || url.length < 200) return false;
+    qrImg.src = url;
+    qrImg.classList.add('on');
+    return true;
+  } catch (e) { return false; }
+}
+
+function paintGrid(rows) {
+  const n = rows.length, total = n + QUIET * 2;
+  const avail = qrCard.clientWidth || 0;
+  const cell = Math.max(4, Math.min(6, Math.floor(avail / total) || 5));
+  const px = total * cell;
+  qrGrid.style.width = px + 'px';
+  qrGrid.style.height = px + 'px';
+  qrGrid.style.gridTemplateColumns = `repeat(${total}, ${cell}px)`;
+  qrGrid.style.gridTemplateRows = `repeat(${total}, ${cell}px)`;
+  const frag = document.createDocumentFragment();
+  for (let r = 0; r < total; r++) {
+    for (let c = 0; c < total; c++) {
+      const el = document.createElement('i');
+      const mr = r - QUIET, mc = c - QUIET;
+      const dark = mr >= 0 && mc >= 0 && mr < n && mc < n && rows[mr][mc] === '1';
+      if (dark) el.style.background = '#000';
+      frag.appendChild(el);
+    }
+  }
+  qrGrid.replaceChildren(frag);
+}
+
+let qrRelayoutRaf = 0;
+function relayoutQr() {
+  if (!qrRows) return;
+  if (qrImg.classList.contains('on')) return;
+  cancelAnimationFrame(qrRelayoutRaf);
+  qrRelayoutRaf = requestAnimationFrame(() => { if (qrRows) paintGrid(qrRows); });
+}
+if (window.ResizeObserver && qrCard) new ResizeObserver(relayoutQr).observe(qrCard);
+window.addEventListener('orientationchange', relayoutQr);
+
+function paintQr(j) {
+  if (j && j.state === 'ok' && j.rows && j.rows.length) {
+    qrRows = j.rows;
+    const asImg = paintImg(j.rows);
+    if (asImg) {
+      qrGrid.replaceChildren();
+      qrGrid.classList.remove('on');
+    } else {
+      qrImg.classList.remove('on');
+      qrImg.removeAttribute('src');
+      paintGrid(j.rows);
+      qrGrid.classList.add('on');
+    }
+    qrCard.classList.remove('blank');
+    shotState.textContent = asImg ? '二维码好了，用手机 QQ 扫一扫即可（长按可存到相册）' : '二维码好了，用手机 QQ 扫一扫即可';
+    shotState.className = 'state ok';
+    return true;
+  }
+  qrRows = null;
+  qrGrid.replaceChildren();
+  qrGrid.classList.remove('on');
+  qrImg.classList.remove('on');
+  qrImg.removeAttribute('src');
+  qrCard.classList.add('blank');
+  if (j && j.state === 'bad') {
+    $('#qrPh').textContent = '这张二维码没画好\n点下面按钮重新获取';
+    shotState.textContent = '二维码生成失败，请重新获取';
+    shotState.className = 'state err';
+  } else if (j && j.state === 'expired') {
+    $('#qrPh').textContent = '二维码已过期\n点下面按钮换一张';
+    shotState.textContent = '二维码已过期，点「获取二维码」换一张';
+    shotState.className = 'state warn';
+  } else {
+    $('#qrPh').textContent = '点下面的按钮，生成登录二维码';
+    shotState.textContent = '';
+    shotState.className = 'state';
+  }
+  return false;
+}
+
+async function loadQr(fresh) {
+  const btn = $('#refreshShot');
+  const label = btn.textContent;
+  if (fresh) { btn.disabled = true; btn.textContent = '正在获取…'; shotState.className = 'state'; }
+  try {
+    const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' + Date.now() : ''), { cache: 'no-store' });
+    const j = await r.json();
+    paintQr(j);
+    qrLoaded = true;
+  } catch (e) {
+    shotState.textContent = '网络不太顺畅，请稍后重试';
+    shotState.className = 'state err';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
+function showLogin(on) {
+  $('#loginView').classList.toggle('on', on);
+  $('#main').classList.toggle('login', on);
+  $('#list').style.display = on ? 'none' : '';
+  if (on) setPage(curPage || 'qr');
+}
+
+/* ---------- 密码：只在本地算摘要，明文不出浏览器 ---------- */
+function md5hex(str) {
+  const rl = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const k = new Int32Array(64);
+  for (let i = 0; i < 64; i++) k[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+  const bytes = new TextEncoder().encode(str);
+  const len = bytes.length;
+  const words = ((len + 8) >> 6) + 1;
+  const buf = new Int32Array(words * 16);
+  for (let i = 0; i < len; i++) buf[i >> 2] |= bytes[i] << ((i % 4) * 8);
+  buf[len >> 2] |= 0x80 << ((len % 4) * 8);
+  buf[words * 16 - 2] = len * 8;
+  let h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476;
+  for (let w = 0; w < words; w++) {
+    const m = buf.subarray(w * 16, w * 16 + 16);
+    let a = h0, b = h1, c = h2, d = h3;
+    for (let i = 0; i < 64; i++) {
+      let f, g;
+      if (i < 16) { f = (b & c) | (~b & d); g = i; }
+      else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) & 15; }
+      else if (i < 48) { f = b ^ c ^ d; g = (3 * i + 5) & 15; }
+      else { f = c ^ (b | ~d); g = (7 * i) & 15; }
+      const t = d; d = c; c = b;
+      const s = rl[(i >> 4) * 4 + (i % 4)];
+      const x = (a + f + k[i] + m[g]) | 0;
+      b = (b + ((x << s) | (x >>> (32 - s)))) | 0;
+      a = t;
+    }
+    h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
+  }
+  const hex = n => [0, 8, 16, 24].map(s => ((n >>> s) & 255).toString(16).padStart(2, '0')).join('');
+  return hex(h0) + hex(h1) + hex(h2) + hex(h3);
+}
+
+/* ---------- 登录页三个标签 ---------- */
+const LPAGES = ['qr', 'pwd', 'quick'];
+let curPage = 'qr';
+
+function setPage(page) {
+  if (!LPAGES.includes(page)) page = 'qr';
+  curPage = page;
+  for (const p of LPAGES) {
+    const sec = $('#page' + p.charAt(0).toUpperCase() + p.slice(1));
+    if (sec) sec.classList.toggle('on', p === page);
+  }
+  document.querySelectorAll('.ltabs button').forEach(b => b.classList.toggle('on', b.dataset.page === page));
+  if (page === 'qr' && !qrLoaded) loadQr(false);
+  if (page === 'quick') loadQuick(false);
+}
+document.querySelectorAll('.ltabs button').forEach(b => { b.onclick = () => setPage(b.dataset.page); });
+
+function setPwdState(t, kind) { const el = $('#pwdState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+
+const NEED_VERIFY = new Set(['140022010', '140022011', '140022013']);
+const LOGIN_TEXT = {
+  '0': '登录成功',
+  '140022008': '需要先完成一次安全验证',
+  '140022010': '这是一台新设备，需要手机 QQ 扫码确认',
+  '140022011': '这是一台新设备，需要手机 QQ 扫码确认',
+  '140022012': '确认已过期，请重新输入密码登录',
+  '140022013': '这是一台新设备，需要手机 QQ 扫码确认',
+  '140022015': '登录状态已失效，请重新登录'
+};
+
+function applyLoginState(st, sel) {
+  if (!st) return;
+  if (st.loggedIn) { loginOk(); return; }
+  const box = $(sel || '#pwdState');
+  if (NEED_VERIFY.has(String(st.loginCode))) { box.textContent = LOGIN_TEXT[st.loginCode]; return; }
+  if (st.loginCode) box.textContent = LOGIN_TEXT[st.loginCode] || ('登录没成功，请再试一次（' + st.loginCode + '）');
+}
+
+/* ---------- 手机确认这次登录 ---------- */
+let vpoll = null;
+function stopVPoll() { if (vpoll) { clearInterval(vpoll); vpoll = null; } }
+function vStatus(t, kind) { const el = $('#verifyState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+function verifyShow(on) {
+  $('#vModal').hidden = !on;
+  document.body.style.overflow = on ? 'hidden' : '';
+}
+$('#vClose').onclick = () => {
+  stopVPoll();
+  verifyShow(false);
+  setPwdState('已关闭确认窗口，需要的话可以重新点「登录」', 'warn');
+};
+$('#vModal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) $('#vClose').click();
+});
+
+let lastUin = '', lastMd5 = '';
+
+/* 把二维码画进弹窗 */
+function paintVerify(rows) {
+  const grid = $('#vQr'), card = $('#vQrCard'), ph = $('#vQrPh');
+  if (!rows || !rows.length) {
+    grid.replaceChildren();
+    grid.classList.remove('on');
+    card.classList.add('blank');
+    ph.textContent = '正在生成二维码…';
+    return;
+  }
+  const n = rows.length, total = n + QUIET * 2;
+  const avail = card.clientWidth || 0;
+  const cell = Math.max(4, Math.min(6, Math.floor(avail / total) || 5));
+  const px = total * cell;
+  grid.style.width = px + 'px';
+  grid.style.height = px + 'px';
+  grid.style.gridTemplateColumns = `repeat(${total}, ${cell}px)`;
+  grid.style.gridTemplateRows = `repeat(${total}, ${cell}px)`;
+  const frag = document.createDocumentFragment();
+  for (let r = 0; r < total; r++) {
+    for (let c = 0; c < total; c++) {
+      const el = document.createElement('i');
+      const mr = r - QUIET, mc = c - QUIET;
+      const dark = mr >= 0 && mc >= 0 && mr < n && mc < n && rows[mr][mc] === '1';
+      if (dark) el.style.background = '#000';
+      frag.appendChild(el);
+    }
+  }
+  grid.replaceChildren(frag);
+  card.classList.remove('blank');
+  grid.classList.add('on');
+}
+
+/* 每 2 秒看一次手机那边有没有确认 */
+let vStarted = 0;
+function startVPoll() {
+  stopVPoll();
+  vStarted = Date.now();
+  vpoll = setInterval(async () => {
+    const waited = Date.now() - vStarted;
+    if (waited > 150000) {
+      stopVPoll();
+      vStatus('二维码过期了，点「换一张二维码」重新获取', 'warn');
+      return;
+    }
+    const r = await qqApi('state', {});
+    const st = (r && r.state) || {};
+    const v = (r && r.verify) || null;
+    if (st.loggedIn) { loginOk(); return; }
+    if (v && v.result === 0) { vStatus('手机那边已经确认了，正在完成登录…', 'ok'); return; }
+    if (v && (v.result === 1 || v.result === 2)) {
+      stopVPoll();
+      vStatus('手机那边取消了这次登录，请重新点「登录」', 'err');
+      return;
+    }
+    if (waited > 20000) {
+      vStatus('还在等手机确认。如果已经扫过了，请在手机上点「确认登录」。', 'warn');
+    }
+  }, 2000);
+}
+
+async function startVerify(uin) {
+  verifyShow(true);
+  paintVerify(null);
+  vStatus('正在生成确认二维码…');
+  let j = null;
+  for (let i = 0; i < 3; i++) {
+    j = await qqApi('verify_qr', { uin });
+    if (j && j.state === 'ok' && Array.isArray(j.rows) && j.rows.length) break;
+    await sleep(1500);
+  }
+  if (!j || j.state !== 'ok' || !Array.isArray(j.rows) || !j.rows.length) {
+    // 主通道这次没给码，再换一条路取一张
+    vStatus('正在再试一次…');
+    const p = await qqApi('verify_page_qr', { uin });
+    if (p && p.ok && Array.isArray(p.rows) && p.rows.length) {
+      paintVerify(p.rows);
+      setPwdState('需要手机确认这次登录', 'warn');
+      vStatus('用手机 QQ 扫一扫上面的二维码，然后在手机上点「确认登录」', 'ok');
+      startVPoll();
+      return;
+    }
+    paintVerify(null);
+    $('#vQrPh').textContent = '二维码暂时没生成出来\n点下面按钮重试';
+    vStatus('这次没能拿到确认二维码，点「换一张二维码」重试；也可以点右上角关闭，改用「手机扫码」登录。', 'err');
+    startVPoll();
+    return;
+  }
+  paintVerify(j.rows);
+  setPwdState('需要手机确认这次登录', 'warn');
+  vStatus('用手机 QQ 扫一扫上面的二维码，然后在手机上点「确认登录」', 'ok');
+  startVPoll();
+}
+
+$('#vQrBtn').onclick = async () => {
+  const uin = (lastUin || $('#pwdUin').value.trim() || '');
+  if (!/^\d{5,12}$/.test(uin)) { vStatus('请先在「账号密码」里填好 QQ 号', 'err'); return; }
+  stopVPoll();
+  await startVerify(uin);
+};
+$('#verifyAgain').onclick = async () => {
+  const r = await qqApi('state', {});
+  const st = (r && r.state) || {};
+  if (st.loggedIn) return loginOk();
+  vStatus('已重新检查，手机上点「确认登录」后这里会自动进入', 'warn');
+  if (!vpoll) startVPoll();
+};
+
+/* 账号密码登录 */
+$('#pwdBtn').onclick = async () => {
+  const uin = $('#pwdUin').value.trim();
+  const pass = $('#pwdPass').value;
+  if (!/^\d{5,12}$/.test(uin)) { setPwdState('请填写正确的 QQ 号', 'err'); return; }
+  if (!pass) { setPwdState('请填写密码', 'err'); return; }
+  const btn = $('#pwdBtn');
+  btn.disabled = true;
+  stopVPoll();
+  stopProofPoll();
+  verifyShow(false);
+  paintVerify(null);
+  proofShow('');
+  setPwdState('正在核对账号和密码…');
+  lastUin = uin;
+  lastMd5 = md5hex(pass);
+  try {
+    const r = await qqApi('login', { uin, passwordMd5: lastMd5 });
+    if (!r || !r.ok) {
+      setPwdState('登录失败：' + friendly(r && r.error), 'err');
+      return;
+    }
+    const res = r.result || {};
+    const code = res.result === undefined ? '' : String(res.result);
+    const info = res.loginErrorInfo || {};
+    if (code === '0') { loginOk(); return; }
+    if (NEED_VERIFY.has(code)) {
+      $('#pwdPass').value = '';
+      setPwdState('这是一台新设备，请在弹窗里用手机扫码确认');
+      await startVerify(uin);
+      return;
+    }
+    proofShow(info.proofWaterUrl || '');
+    setPwdState((LOGIN_TEXT[code] || ('登录没成功，请再试一次（' + (code || '未知') + '）'))
+      + (info.tipsContent ? '：' + info.tipsContent : ''), 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+/* 腾讯的安全验证（滑块/点选），在本页完成 */
+let capCtx = null, capSdk = null, capSession = null, autoCapSid = '';
+function parseProof(u) {
+  try {
+    const x = new URL(u);
+    return {
+      aid: x.searchParams.get('aid') || '',
+      loginAppId: x.searchParams.get('login_appid') || '',
+      uin: x.searchParams.get('uin') || '',
+      sid: x.searchParams.get('sid') || ''
+    };
+  } catch (e) { return null; }
+}
+function proofStatus(t, kind) { const el = $('#proofState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+
+function proofShow(url) {
+  const box = $('#proofBox'), a = $('#proofLink');
+  const u = String(url || '').replace(/&amp;/g, '&');
+  const ok = /^https:\/\/ti\.qq\.com\//.test(u);
+  box.hidden = !ok;
+  if (ok) a.href = u; else a.removeAttribute('href');
+  if (ok) {
+    capCtx = parseProof(u);
+    proofStatus('正在准备安全验证…');
+    startProofPoll();
+    if (capCtx && capCtx.sid && capCtx.sid !== autoCapSid) {
+      autoCapSid = capCtx.sid;
+      setTimeout(function () { if (capCtx && capCtx.sid === autoCapSid) startCap(); }, 250);
+    }
+  } else { capCtx = null; stopProofPoll(); proofStatus(''); }
+}
+
+function loadCapSdk() {
+  if (window.TencentCaptcha) return Promise.resolve(true);
+  if (capSdk) return capSdk;
+  capSdk = new Promise(res => {
+    const s = document.createElement('script');
+    s.src = 'https://t.captcha.qq.com/TCaptcha.js';
+    s.async = true;
+    s.onload = () => res(!!window.TencentCaptcha);
+    s.onerror = () => res(false);
+    document.head.appendChild(s);
+  });
+  return capSdk;
+}
+
+async function startCap() {
+  if (!capCtx || !capCtx.sid) { proofStatus('没有待验证的登录，请重新输入密码登录', 'err'); return; }
+  proofStatus('正在打开安全验证…');
+  if (!(await loadCapSdk())) { proofStatus('验证框没加载出来，可以点上面的链接在新窗口完成', 'err'); return; }
+  capSession = { aid: capCtx.aid, loginAppId: capCtx.loginAppId, uin: capCtx.uin, sid: capCtx.sid };
+  proofStatus('完成验证后会自动继续登录…');
+  try {
+    const cap = new window.TencentCaptcha(capSession.aid, onCapRes, {
+      type: 'full', showHeader: false, enableAged: true,
+      login_appid: capSession.loginAppId, uin: capSession.uin, sid: capSession.sid
+    });
+    cap.show();
+  } catch (e) { proofStatus('验证框打不开，可以点上面的链接在新窗口完成', 'err'); }
+}
+
+async function onCapRes(res) {
+  if (!res || res.ret !== 0 || !res.ticket) { proofStatus('验证还没完成，可以再点一次「在这里验证」', 'warn'); return; }
+  const cs = capSession;
+  if (!lastMd5 || !lastUin || !cs || !cs.sid) { proofStatus('登录状态已失效，请重新输入密码', 'err'); return; }
+  proofStatus('验证通过，正在继续登录…');
+  try {
+    const r = await qqApi('login', {
+      uin: lastUin, passwordMd5: lastMd5,
+      proofWaterSig: res.ticket, proofWaterRand: res.randstr, proofWaterSid: cs.sid
+    });
+    if (!r || !r.ok) { proofStatus('提交失败：' + friendly(r && r.error), 'err'); return; }
+    const rr = r.result || {};
+    const code = rr.result === undefined ? '' : String(rr.result);
+    if (code === '0') { loginOk(); return; }
+    if (NEED_VERIFY.has(code)) {
+      proofStatus('验证通过了，但这是一台新设备，还需要手机扫码确认', 'warn');
+      await startVerify(lastUin);
+      return;
+    }
+    proofShow((rr.loginErrorInfo || {}).proofWaterUrl || '');
+    proofStatus(LOGIN_TEXT[code] || ('验证没有通过（' + code + '），可以重试'), 'err');
+  } catch (e) { proofStatus('提交出错了，请重试', 'err'); }
+}
+
+$('#capStart').onclick = startCap;
+setTimeout(loadCapSdk, 0);
+
+let ppoll = null, ppollSeq = 0;
+function stopProofPoll() { ppollSeq++; if (ppoll) { clearInterval(ppoll); ppoll = null; } }
+
+async function proofProbe() {
+  const r = await qqApi('state', {});
+  const st = (r && r.state) || {};
+  if (st.loggedIn || st.userLoggedIn) return 'ok';
+  return String(st.loginCode || '');
+}
+
+function startProofPoll() {
+  stopProofPoll();
+  const seq = ppollSeq;
+  const started = Date.now();
+  const tick = async () => {
+    if (seq !== ppollSeq) return;
+    const left = Math.ceil((300000 - (Date.now() - started)) / 1000);
+    if (left <= 0) {
+      stopProofPoll();
+      proofStatus('等了几分钟还没结果，请重新登录，或改用「手机扫码」', 'err');
+      return;
+    }
+    const code = await proofProbe();
+    if (seq !== ppollSeq) return;
+    if (code === 'ok') { loginOk(); return; }
+    if (code === '140022012' || code === '140022015') {
+      stopProofPoll();
+      proofStatus(LOGIN_TEXT[code] || '验证已失效，请重新登录', 'err');
+      return;
+    }
+    proofStatus('等待验证结果，还剩 ' + left + ' 秒');
+  };
+  ppoll = setInterval(tick, 2000);
+  tick();
+}
+
+$('#proofCheck').onclick = async () => {
+  proofStatus('正在检查…');
+  const code = await proofProbe();
+  if (code === 'ok') return loginOk();
+  if (code === '140022012' || code === '140022015') {
+    stopProofPoll();
+    proofStatus(LOGIN_TEXT[code] || '验证已失效，请重新登录', 'err');
+    return;
+  }
+  proofStatus('还没有结果，会继续自动检查', 'warn');
+  if (!ppoll) startProofPoll();
+};
+
+/* 登录成功：直接进主界面 */
+function loginOk() {
+  stopVPoll();
+  stopProofPoll();
+  lastMd5 = '';
+  verifyShow(false);
+  enterMain();
+}
+
+/* ---------- 快捷登录 ---------- */
+let quickLoaded = false;
+async function loadQuick(force) {
+  if (quickLoaded && !force) return;
+  quickLoaded = true;
+  const box = $('#quickList');
+  box.innerHTML = '<div class="hint">正在读取本机账号…</div>';
+  const r = await qqApi('quick_list', {});
+  const list = (r && r.ok && Array.isArray(r.list)) ? r.list : [];
+  box.replaceChildren();
+  if (!list.length) {
+    box.innerHTML = '<div class="hint">这台电脑上还没有登录记录</div>';
+    $('#quickState').textContent = '';
+    return;
+  }
+  for (const it of list) {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.appendChild(avatarNode(it.nickName || it.uin));
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = '<div class="name">' + esc(it.nickName || it.uin) + '</div><div class="id">' + esc(it.uin) + '</div>';
+    row.appendChild(meta);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-primary';
+    btn.textContent = '登录';
+    btn.onclick = () => quickLogin(it.uin, btn);
+    row.appendChild(btn);
+    box.appendChild(row);
+  }
+}
+$('#quickRefresh').onclick = () => { quickLoaded = false; loadQuick(true); };
+
+async function quickLogin(uin, btn) {
+  btn.disabled = true;
+  const el = $('#quickState');
+  el.className = 'state';
+  el.textContent = '正在登录 ' + uin + '…';
+  try {
+    const r = await qqApi('quick_login', { uin });
+    if (!r || !r.ok) { el.textContent = '登录失败：' + friendly(r && r.error); el.className = 'state err'; return; }
+    const st = (await qqApi('state', {})).state || {};
+    if (st.loggedIn) { loginOk(); return; }
+    applyLoginState(st, '#quickState');
+    if (!st.loginCode) el.textContent = '已提交，正在等待 QQ 返回结果…';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- 会话列表 ---------- */
+function avatarNode(name) {
+  const d = document.createElement('div');
+  d.className = 'avatar';
+  d.textContent = (name || '?').slice(0, 1);
+  return d;
+}
+
+function renderList() {
+  const kw = $('#search').value.trim().toLowerCase();
+  const src = tab === 'group' ? groups : friends;
+  const box = $('#convos');
+  box.innerHTML = '';
+  const items = src.filter(x => {
+    const n = (x.group_name || x.remark || x.nickname || '').toLowerCase();
+    const id = String(x.group_id || x.user_id);
+    return !kw || n.includes(kw) || id.includes(kw);
+  });
+  if (!items.length) {
+    box.innerHTML = '<div class="hint">' + (src.length ? '没有搜到相关的会话' : (tab === 'group' ? '这个 QQ 还没有加入群聊' : '好友列表是空的')) + '</div>';
+    return;
+  }
+  for (const x of items) {
+    const isGroup = tab === 'group';
+    const name = isGroup ? (x.group_name || String(x.group_id)) : (x.remark || x.nickname || String(x.user_id));
+    const id = isGroup ? x.group_id : x.user_id;
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.appendChild(avatarNode(name));
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = '<div class="name">' + esc(name) + '</div><div class="id">' + esc(id) + '</div>';
+    row.appendChild(meta);
+    row.onclick = () => openChat(isGroup ? 'group' : 'friend', id, name);
+    box.appendChild(row);
+  }
+}
+
+async function loadConvos() {
+  $('#convos').innerHTML = '<div class="hint">正在读取会话…</div>';
+  const [g, f] = await Promise.all([api('get_group_list'), api('get_friend_list')]);
+  groups = Array.isArray(g.data) ? g.data : [];
+  friends = Array.isArray(f.data) ? f.data : [];
+  if (!groups.length && !friends.length) {
+    const bad = (g.status !== 'ok' && f.status !== 'ok');
+    $('#convos').innerHTML = '<div class="hint">' + (bad
+      ? '暂时连不上 QQ，请稍后点右上角「刷新」重试'
+      : '还没有群聊或好友') + '</div>';
+    return;
+  }
+  renderList();
+}
+
+/* ---------- 聊天 ---------- */
+function segText(msg) {
+  if (typeof msg === 'string') return msg;
+  if (!Array.isArray(msg)) return '';
+  return msg.map(s => {
+    if (s.type === 'text') return s.data.text;
+    if (s.type === 'image') return '[图片]';
+    if (s.type === 'face') return '[表情]';
+    if (s.type === 'at') return '@' + (s.data.qq === 'all' ? '全体成员' : s.data.qq);
+    if (s.type === 'reply') return '';
+    return '[' + s.type + ']';
+  }).join('');
+}
+
+function addMsg(m) {
+  const box = $('#msgs');
+  const hint = box.querySelector('.hint');
+  if (hint) hint.remove();
+  const d = document.createElement('div');
+  const mine = me && String(m.sender && m.sender.user_id) === String(me.user_id);
+  d.className = 'msg' + (mine ? ' me' : '');
+  const who = (m.sender && (m.sender.card || m.sender.nickname)) || '';
+  d.innerHTML = (who && !mine ? '<span class="who">' + esc(who) + '</span>' : '') + esc(segText(m.message));
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderHistory(list) {
+  const box = $('#msgs');
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = '<div class="hint">这里还没有消息，发一条试试</div>';
+    return;
+  }
+  for (const m of list) addMsg(m);
+}
+
+async function loadHistory() {
+  if (!current) return;
+  const action = current.type === 'group' ? 'get_group_msg_history' : 'get_friend_msg_history';
+  const key = current.type === 'group' ? 'group_id' : 'user_id';
+  const r = await api(action, { [key]: current.id, count: 30 });
+  const list = (r.data && r.data.messages) || r.data || [];
+  renderHistory(Array.isArray(list) ? list : []);
+  if (Array.isArray(list) && list.length) lastMsgId = list[list.length - 1].message_id || 0;
+}
+
+function openChat(type, id, name) {
+  current = { type, id, name };
+  $('#chatName').textContent = name;
+  $('#list').classList.add('off');
+  $('#chat').classList.add('on');
+  $('#msgs').innerHTML = '<div class="hint">正在读取消息…</div>';
+  $('#input').value = '';
+  $('#send').disabled = false;
+  loadHistory();
+  if (msgTimer) clearInterval(msgTimer);
+  msgTimer = setInterval(loadHistory, 8000);
+}
+
+function closeChat() {
+  current = null;
+  $('#chat').classList.remove('on');
+  $('#list').classList.remove('off');
+  if (msgTimer) { clearInterval(msgTimer); msgTimer = null; }
+}
+
+async function send() {
+  const text = $('#input').value.trim();
+  if (!text || !current) return;
+  $('#send').disabled = true;
+  const action = current.type === 'group' ? 'send_group_msg' : 'send_private_msg';
+  const key = current.type === 'group' ? 'group_id' : 'user_id';
+  const r = await api(action, { [key]: current.id, message: [{ type: 'text', data: { text } }] });
+  $('#send').disabled = false;
+  if (r.status === 'ok') {
+    $('#input').value = '';
+    addMsg({ message: text, sender: { user_id: me && me.user_id } });
+  } else {
+    alert('消息没有发出去：' + friendly(r.message));
+  }
+}
+
+/* 把英文错误换成看得懂的话 */
+function friendly(msg) {
+  const s = String(msg || '');
+  if (!s) return 'QQ 没有响应，请稍后再试';
+  if (/qq-unreachable|ECONN|fetch failed|socket|upstream/i.test(s)) return '暂时连不上 QQ，请稍后点右上角「刷新」重试';
+  if (/timeout|time-out/i.test(s)) return 'QQ 响应太慢，请稍后再试';
+  if (/uin-invalid/.test(s)) return 'QQ 号格式不对';
+  return s.length > 90 ? s.slice(0, 90) + '…' : s;
+}
+
+/* ---------- 绑定 ---------- */
+$('#reload').onclick = async () => {
+  const btn = $('#reload');
+  btn.disabled = true;
+  try { await loadMe(2); } finally { btn.disabled = false; }
+};
+$('#refreshShot').onclick = () => loadQr(true);
+$('#back').onclick = closeChat;
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && current) closeChat(); });
+$('#send').onclick = send;
+$('#search').oninput = renderList;
+$('#input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+/* ---------- 设置：访问地址 / 修改访问密码 / 管理端入口 ---------- */
+function setSay(text, kind) {
+  const el = $('#setMsg');
+  el.textContent = text || '';
+  el.className = 'setMsg' + (kind ? ' ' + kind : '');
+}
+
+async function openSettings() {
+  $('#setModal').hidden = false;
+  setSay('');
+  $('#oldPass').value = ''; $('#newPass').value = ''; $('#newPass2').value = '';
+  const info = await qqApi('info', {});
+  const here = location.origin + location.pathname;
+  if (info && info.ok) {
+    $('#setAddr').innerHTML = '你现在用的地址：<br>' + esc(here) +
+      '<br>容器内可直接访问 <code>http://127.0.0.1:' + info.webPort + '/</code>' +
+      '<br>外部访问需映射端口后使用：<code>' + esc(info.hostHint) + '</code>';
+    const admin = location.protocol + '//' + location.hostname + ':' + info.adminPort + '/';
+    $('#setAdmin').innerHTML = 'NeroNet 管理界面（可选）：<a href="' + esc(admin) + '" target="_blank" rel="noopener">' +
+      esc(admin) + '</a><br>该界面的密码由 NeroNet 自己在第一次打开时设置，' +
+      '和上面的网页访问密码不是同一个，本页也无法显示它。';
+    if (!info.adminPort || location.port === String(info.adminPort)) $('#setAdmin').textContent = 'NeroNet 管理界面未映射到外部，需要时给容器加 <code>-p 5099:5099</code>。';
+  } else {
+    $('#setAddr').textContent = here;
+    $('#setAdmin').textContent = '暂时读不到接口信息，访问地址以上面这个为准。';
+  }
+}
+
+function closeSettings() { $('#setModal').hidden = true; }
+
+async function saveSettings() {
+  const oldPass = $('#oldPass').value;
+  const a = $('#newPass').value, b = $('#newPass2').value;
+  if (!oldPass) return setSay('请先输入现在的密码', 'err');
+  if (a.length < 6) return setSay('新密码至少 6 位', 'err');
+  if (a !== b) return setSay('两次输入的新密码不一样', 'err');
+  const btn = $('#setSave');
+  btn.disabled = true;
+  setSay('正在保存…');
+  const r = await qqApi('passwd', { old: oldPass, new: a });
+  btn.disabled = false;
+  if (r && r.ok) {
+    setSay('密码已更新，其他设备上的登录会自动失效', 'ok');
+    $('#oldPass').value = ''; $('#newPass').value = ''; $('#newPass2').value = '';
+  } else {
+    setSay((r && r.error) || '保存失败，请稍后再试', 'err');
+  }
+}
+
+$('#setBtn').onclick = openSettings;
+$('#setClose').onclick = closeSettings;
+$('#setCancel').onclick = closeSettings;
+$('#setSave').onclick = saveSettings;
+$('#setModal').addEventListener('click', e => { if (e.target.id === 'setModal') closeSettings(); });
+$('#newPass2').addEventListener('keydown', e => { if (e.key === 'Enter') saveSettings(); });
+
+document.querySelectorAll('.tabbar button').forEach(b => {
+  b.onclick = () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll('.tabbar button').forEach(x => x.classList.toggle('on', x === b));
+    renderList();
+  };
+});
+
+(async () => { await loadMe(3); })();
+</script>
+</body>
+</html>

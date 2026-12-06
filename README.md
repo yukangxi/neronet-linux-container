@@ -1,171 +1,147 @@
-# NeroNet Linux 容器镜像（含扫码 Web UI）
+# NeroNet Linux 容器镜像（带网页扫码 / 账密登录）
 
-## 这是什么
+[NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游二次发行镜像**，上游版本 **2.1.2**，本镜像版本 **2.1.2.1**。
 
-这是 [NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游构建产物**，并非官方版本。
+在上游镜像基础上只做两件事：
 
-构建内容只有一项：把 NeroNet **v2.1.2** 与 Linux QQ、虚拟显示一起打包成可直接运行的
-Docker 镜像。NeroNet 本体未经任何修改，**功能与原项目 v2.1.2 保持一致**。
+1. **网页端完成 QQ 登录**：不用装 VNC 客户端，浏览器里扫码或填账号密码就能把 QQ 登进容器；
+2. **网页端直接聊天**：登录后可以在同一页面查看群/好友列表、看历史消息、发消息。
 
-在此基础上，原本必须通过 VNC 客户端才能看到的登录二维码，被改造为浏览器内的 Web UI：
-无需安装任何客户端，打开网页即可用手机扫码登录。
+NeroNet 本体、QQ 客户端、OneBot 实现均未改动，功能与上游 2.1.2 一致。
 
 | 项 | 内容 |
 | --- | --- |
-| 原项目 | <https://github.com/RinkaSK/NeroNet> |
-| 上游版本 | v2.1.2（[Release](https://github.com/RinkaSK/NeroNet/releases/tag/v2.1.2)） |
-| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.1.2`（`:latest` 指向同一版本） |
+| 上游项目 | <https://github.com/RinkaSK/NeroNet> |
+| 上游版本 | 2.1.2（[Release](https://github.com/RinkaSK/NeroNet/releases/tag/v2.1.2)） |
+| 本镜像版本 | **2.1.2.1**（2.1.2 的二次更新，非官方版本） |
+| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.1.2.1`（`:latest` 指向同一版本） |
 | 支持平台 | `linux/amd64` |
-| 许可证 | 沿用上游 PolyForm Noncommercial License 1.0.0，仅限非商业用途 |
+| 许可证 | PolyForm Noncommercial License 1.0.0，**仅限非商业用途**，详见下文「许可与合规」 |
+
+## 本次更新内容（2.1.2 → 2.1.2.1）
+
+- **新增网页登录**：手机 QQ 扫码登录、账号密码登录、本机记录一键登录，三条路都在页面上完成，不再依赖 VNC。
+- **新增网页聊天**：群聊/好友列表、历史消息、发送消息、搜索，手机和桌面都能用。
+- **新设备验证**：账密登录遇到新设备验证时，页面直接弹出验证二维码，手机确认后自动进入聊天界面。
+- **失败重试与提示**：读取账号信息失败会自动重试；错误提示全部改为中文说明，不再出现英文错误码。
+- **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成，密码文件在 `/data/qq-web-auth.json`。
+- **镜像自包含**：网页服务随容器一起启动，容器内直接访问 OneBot，不需要宿主机再跑任何辅助进程或 Docker Socket 权限。
 
 ## 快速开始
 
 ```bash
-docker pull ghcr.io/yukangxi/neronet-linux-container:2.1.2
-
 docker run -d --name neronet \
   --restart always \
   --shm-size 1g \
   -p 8080:8080 \
+  -e QQ_WEB_PASSWORD='自己设一个访问密码' \
   -v neronet-data:/data \
   -v neronet-qq:/opt/QQ \
-  ghcr.io/yukangxi/neronet-linux-container:2.1.2
+  ghcr.io/yukangxi/neronet-linux-container:2.1.2.1
 ```
 
-容器启动后，在浏览器中访问 `http://<宿主机IP>:8080/`，使用手机 QQ 扫描页面上的二维码完成登录。
-首次启动需要 30–60 秒（虚拟显示与 QQ 客户端初始化），可通过 `docker logs -f neronet` 观察进度。
+打开 `http://<宿主机IP>:8080/`，输入访问密码，然后用手机 QQ 扫码（或账号密码）登录。
+首次启动需 30–60 秒准备虚拟显示与 QQ 客户端，可用 `docker logs -f neronet` 观察进度。
 
-也可以使用本仓库提供的 compose 文件：
+## 端口说明（反向代理 / 隧道必看）
 
-```bash
-docker compose up -d
-```
-
-## 端口映射
-
-| 容器端口 | 用途 | 映射建议 | 说明 |
+| 容器端口 | 用途 | 是否必须映射 | 说明 |
 | --- | --- | --- | --- |
-| **8080** | Web 页面（扫码登录、聊天、OneBot 转发） | **必须** `-p 8080:8080` | 日常登录使用此端口，浏览器直接访问 |
-| 5099 | NeroNet 自带管理界面 | 可选 `-p 127.0.0.1:6099:5099` | 沿用上游的管理端，一般无需改动 |
-| 5900 | x11vnc | 可选 `-p 127.0.0.1:5900:5900` | **备用手段**：正常登录使用 Web 更方便；仅在 Web 异常或需要查看完整 QQ 窗口时使用。密码位于 `/data/vnc-password.txt` |
-| 3000 | OneBot 11 HTTP | 不建议映射 | 仅供容器内部使用，由 8080 转发；确需外部直连时映射到 `127.0.0.1` |
+| **8080** | **网页端：登录 + 聊天 + OneBot 转发** | **必须** | 日常使用只映射这一个端口即可；反向代理直接指到它 |
+| 5099 | NeroNet 自带管理界面 | 可选 | 上游原有管理端，账号密码与 OneBot 配置在这里 |
+| 3000 | OneBot 11 HTTP | 一般不映射 | 容器内监听，由 8080 页面转发；需要给外部 OneBot 客户端用时再发布 |
+| 3001 | OneBot 11 WebSocket | 一般不映射 | 同上 |
+| 5900 | VNC（x11vnc） | 可选 | 备用手段，VNC 密码在 `/data/vnc-password.txt` |
 
-对应的 compose 写法：
+**Web 服务端口就是 8080**，做 Nginx / Caddy 反代或 Cloudflare Tunnel、frp 等隧道时，直接指向容器的 8080 即可，不需要额外路径前缀。
 
-```yaml
-ports:
-  - "8080:8080"            # Web 页面（必须）
-  - "127.0.0.1:6099:5099"  # 管理界面（可选）
-  # - "127.0.0.1:5900:5900"  # VNC（备用，按需启用）
+反向代理示例（Nginx，注意放行 WebSocket 与上传体积）：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name qq.example.com;
+
+    # 证书略
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        client_max_body_size 20m;
+    }
+}
 ```
 
-如不需要 VNC，可设置 `-e NERONET_VNC=0`，容器将不再启动 5900 服务。
-
-## Web UI 的工作方式
-
-上游的登录流程需要连接 VNC 查看 QQ 登录窗口并扫码；本镜像将这一步骤迁移至浏览器：
-
-1. 容器内的 `ffmpeg` 从虚拟显示 `:99`（1280×800）截取二维码区域（`232x232 @ +524,+300`）；
-2. `qr.mjs` 解码 PNG，拟合网格，按 QR 规范重绘定位图案、时序图案与校正图案，
-   必要时执行 Reed-Solomon 纠错；校验失败时返回 `bad`，不会向下游输出错误矩阵；
-3. 服务端下发 **0/1 模块矩阵**而非图片，前端以 DOM 方块按整数像素渲染，码区固定为纯白方角；
-4. 二维码过期时，服务端通过 VNC 的 XTEST 点击 QQ 界面中的“刷新”，随后重新截图。
-
-最终效果是扫码登录成为一个普通网页，无需安装客户端。
-
-## 接口
-
-| 路径 | 说明 |
-| --- | --- |
-| `GET /` | 扫码与聊天页面 |
-| `GET /healthz` | 运行状态，返回 `{ok, qr, shotAt, upstream}` |
-| `GET /qr.json` | 二维码矩阵；带 `?fresh=1` 时重新截图 |
-| `GET /shot.png` | 兼容旧路径，返回 `text/plain` 格式的矩阵 |
-| `POST /api/<action>` | 转发至 OneBot 11，例如 `get_login_info`、`send_private_msg` |
-
-```bash
-curl -s http://127.0.0.1:8080/api/get_login_info \
-  -H 'Authorization: Bearer <accessToken>' \
-  -H 'Content-Type: application/json' -d '{}'
-```
-
-`/qr.json` 的返回字段：`state`（`ok` / `expired` / `blank` / `bad`）、`size`（二维码边长）、
-`rows`（逐行 0/1 字符串）、`fixed`（本次纠错修正的模块数）。
+> 网页有访问密码，但**不要在没有 HTTPS 的情况下直接暴露到公网**；用隧道或反代时请一并配置 HTTPS。
 
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `QQ_TOKEN` | 镜像内置默认值 | OneBot `accessToken`。**请使用自己的值覆盖**（`-e QQ_TOKEN=xxx`），并与 `/data/bot/config/onebot_<QQ号>.json` 保持一致 |
-| `QQWEB_PORT` | `8080` | Web 服务监听端口 |
-| `QQWEB_BIND` | `0.0.0.0` | Web 服务监听地址 |
-| `QQ_ONEBOT` | `http://127.0.0.1:3000` | 容器内 OneBot 服务地址 |
-| `QQ_QR_TTL` | `100` | 二维码缓存有效秒数 |
-| `QQ_SHOT_SIZE` / `QQ_SHOT_AT` | `232x232` / `+524,+300` | 二维码截图区域 |
-| `QQ_CLICK_X` / `QQ_CLICK_Y` | `640` / `452` | “刷新”按钮的点击坐标 |
-| `NERONET_VNC` | `1` | 设为 `0` 时关闭 VNC |
-| `NERONET_VNC_PASSWORD` | 随机生成 | 指定固定的 VNC 密码 |
+| `QQ_WEB_PASSWORD` | 空 | 首次启动时用来生成访问密码；不设则随机生成并打印在 `docker logs` 里 |
+| `QQ_WEB_PORT` | `8080` | 网页服务端口 |
+| `QQ_TOKEN` | 空 | 覆盖 OneBot accessToken；默认自动读取 `/data/bot/config/onebot_<QQ号>.json` |
+| `NERONET_VNC` | `1` | 设为 `0` 不启动 VNC |
 
-## 数据与卷
+访问密码文件为 `/data/qq-web-auth.json`（权限 600）。忘记密码时删掉该文件重启容器，会按 `QQ_WEB_PASSWORD` 重新生成。
 
-| 路径 | 内容 |
+## 从源码构建
+
+基础镜像含 QQ 客户端，**许可不允许再分发**，所以本仓库不提供基础镜像，只提供叠加层。构建步骤：
+
+```bash
+# 1. 取上游 2.1.2 的 Docker 构建文件（https://github.com/RinkaSK/NeroNet/releases/tag/v2.1.2）
+#    解压 NeroNet-2.1.2-docker.zip 后按其中的说明构建出基础镜像
+docker build -t neronet:2.1.2 ./NeroNet-2.1.2-docker
+
+# 2. 用本仓库的叠加层构建
+git clone https://github.com/yukangxi/neronet-linux-container.git
+cd neronet-linux-container
+docker build --build-arg BASE_IMAGE=neronet:2.1.2 -t neronet:2.1.2.1 .
+```
+
+或直接用脚本：
+
+```bash
+BASE_IMAGE=neronet:2.1.2 ./scripts/build.sh
+```
+
+## 目录结构
+
+| 路径 | 说明 |
 | --- | --- |
-| `/data` | QQ 登录状态、OneBot 配置 `bot/config/onebot_<QQ号>.json`、日志、`vnc-password.txt` |
-| `/opt/QQ` | QQ 程序目录。**必须挂载为卷**，否则在 overlayfs 上会报 `NERONET_MODULE_MAPPING_MISMATCH` |
+| `Dockerfile` | 叠加层构建文件 |
+| `overlay/` | 注入容器的登录增强与钩子（本项目自有代码） |
+| `webui/` | 内置网页服务与前端页面（本项目自有代码） |
+| `scripts/` | 构建与容器启动脚本 |
+| `docker-compose.yml` | 编排示例 |
+| `LICENSE`、`LICENSE.zh-CN.md` | 上游许可证原文与中文参考译文 |
 
-迁移到其他机器时，只需迁移 `/data` 卷，登录状态与配置均在其中。
+## 工作原理（简述）
+
+1. 容器启动时，钩子随 QQ 主进程加载，启动本地登录代理（unix socket，仅容器内可达）；
+2. 网页服务把登录请求转给登录代理，代理按 QQ 官方客户端同样的方式向腾讯请求登录/验证；
+3. 验证二维码与登录结果通过接口回传网页，页面轮询到成功即进入聊天界面；
+4. 聊天消息走容器内 OneBot 11 的 HTTP 接口，网页只做转发与展示。
+
+登录代理不落盘账号密码：页面把密码在浏览器里算成 32 位校验值上传，代理只在内存中使用。
+
+## 许可与合规
+
+- 本项目是 [NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游修改版本**，按上游的 **PolyForm Noncommercial License 1.0.0** 发布，**仅限非商业用途**。
+- 许可证全文见 [`LICENSE`](LICENSE)，中文参考译文见 [`LICENSE.zh-CN.md`](LICENSE.zh-CN.md)；两者不一致时以英文原文为准。
+- 按许可要求保留上游声明：**Required Notice: Copyright 2026 NeroNet 项目组**。
+- 再分发本镜像或修改版时，必须随附许可证全文或其链接，并保留上面这行声明。
+- 本仓库**不包含** QQ 客户端、NeroNet 本体二进制或任何第三方闭源组件；镜像中的这些内容来自用户自行构建的上游基础镜像。
+- 本仓库**不包含**任何账号、密码、令牌、Cookie 或聊天数据；容器运行产生的登录态只存在于使用者自己的 `/data` 卷中。
+- 本项目与腾讯公司、NeroNet 上游作者均无隶属或背书关系。使用本镜像登录 QQ 需自行承担账号风险，并遵守腾讯的服务条款与当地法律法规。
+- 第三方组件（AstrBot、qq-bridge 等）按各自许可提供，与本项目无关。
 
 ## 已知限制
 
-- 一个容器对应一个 QQ 号；多账号需启动多个实例，并分别指定容器名、端口与 `/data` 卷。
-- 仅支持 `linux/amd64`，ARM 架构无法运行。
-- 二维码截图区域固定为“1280×800 虚拟屏、登录窗口居中”的情形。QQ 更新界面布局后，
-  需要调整 `QQ_SHOT_SIZE` 与 `QQ_SHOT_AT`。
-- 首次登录必须由手机 QQ 扫码，验证码与设备锁无法绕过。
-- `--shm-size` 过小会导致二维码区域白屏，建议 `1g`，最低 `256m`。
-- 扫码器通常无法识别反色二维码（黑底白码），因此码区固定为白底黑码。
-
-## 安全建议
-
-- **不要将 8080 端口直接暴露到公网**，应置于 nginx 之后并启用认证：
-
-  ```nginx
-  location /qq/ {
-      auth_basic "QQ Web";
-      auth_basic_user_file /www/server/pass/qq.pass;
-      proxy_pass http://127.0.0.1:8080/;
-      proxy_buffering off;
-      add_header Cache-Control "no-store" always;
-  }
-  ```
-
-- 容器内 `/data/qqweb-creds.log`（权限 600）记录 Web 口令、OneBot token 与 VNC 密码，请勿外传。
-- 镜像内置的默认 token 仅用于开箱验证，正式部署时请通过 `-e QQ_TOKEN=` 覆盖。
-
-## 镜像内容
-
-| 路径 | 作用 |
-| --- | --- |
-| `/usr/local/bin/qqweb-entrypoint` | 容器入口：先启动 Web 服务，再执行上游 entrypoint |
-| `/usr/local/bin/neronet-entrypoint` | 上游入口脚本，附带加固后的 QQ 启动参数 |
-| `/opt/qqweb/server.mjs` | Web 服务、OneBot 转发与二维码调度 |
-| `/opt/qqweb/qr.mjs` | PNG 解码、网格拟合、矩阵规范化与 Reed-Solomon 纠错 |
-| `/opt/qqweb/public/index.html` | 前端页面（单文件） |
-
-加固后的 QQ 启动参数（用于解决默认 `64MB /dev/shm` 下二维码白屏的问题）：
-
-```
---no-sandbox --disable-dev-shm-usage --disable-background-timer-throttling
---disable-renderer-backgrounding --disable-backgrounding-occluded-windows
---disable-features=CalculateNativeWinOcclusion
-```
-
-## 许可与声明
-
-- **NeroNet**：PolyForm Noncommercial License 1.0.0，Copyright 2026 NeroNet 项目组。
-  本镜像沿用同一许可证，**不可用于商业用途**。
-- **Linux QQ**：版权归腾讯所有，仅作为客户端包含在镜像中。
-- **OneBot v11**：<https://github.com/OneBot/OneBot>。
-- 可接入的机器人框架：[AstrBot](https://github.com/AstrBotDevs/AstrBot)、
-  [qq-bridge](https://github.com/Derpyu520/qq-bridge)。
-- 本项目与上游作者无隶属关系，属第三方下游构建；镜像与文档由 AI 辅助生成、人工核对。
+- 仅构建了 `linux/amd64`；ARM64 需自行用上游 ARM64 基础镜像构建。
+- 容器内 OneBot 默认监听容器内网卡，未登录前 8080 页面会提示「暂时连不上 QQ」，登录成功后自动恢复。
+- 上游 2.1.2 之后的行为变化不会自动跟随，升级需重新基于新版基础镜像构建。

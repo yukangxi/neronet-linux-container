@@ -1,22 +1,24 @@
-# NeroNet Linux 容器镜像（含扫码 Web UI）
-# 原项目：https://github.com/RinkaSK/NeroNet  v2.1.2（本镜像是其下游构建产物）
+# NeroNet Linux 容器镜像（带网页扫码 / 账密登录）
+# 上游：https://github.com/RinkaSK/NeroNet  v2.1.2 ；本镜像版本 2.1.2.1
+# 许可：PolyForm Noncommercial License 1.0.0（仅限非商业用途）
+# Required Notice: Copyright 2026 NeroNet 项目组
 services:
   neronet:
-    image: ghcr.io/yukangxi/neronet-linux-container:2.1.2
+    image: ghcr.io/yukangxi/neronet-linux-container:2.1.2.1
     container_name: neronet
     restart: always
     shm_size: 1gb
     ports:
-      - "8080:8080"            # Web 扫码页（必须）
-      # - "127.0.0.1:6099:5099"  # NeroNet 管理界面（可选）
-      # - "127.0.0.1:5900:5900"  # VNC（备用，正常登录用 Web 更方便）
+      - "8080:8080"            # Web 页面（登录 + 聊天），反代/隧道只指这一个端口
+      # - "127.0.0.1:5099:5099"  # NeroNet 自带管理界面（可选）
+      # - "127.0.0.1:5900:5900"  # VNC（备用，正常用网页即可）
     environment:
-      # OneBot accessToken，要和 /data/bot/config/onebot_<QQ号>.json 里的保持一致
-      QQ_TOKEN: "change-me"
+      # 网页访问密码：首次启动生效；留空则随机生成并打印在 docker logs 里
+      QQ_WEB_PASSWORD: "change-me"
       # 不用 VNC 就取消注释
       # NERONET_VNC: "0"
     volumes:
-      - neronet-data:/data          # 登录态、OneBot 配置、日志（换机只搬这个卷）
+      - neronet-data:/data          # 登录态、OneBot 配置、网页密码、日志（换机只搬这个卷）
       - neronet-qq:/opt/QQ          # QQ 程序目录，必须是卷
 
 volumes:
