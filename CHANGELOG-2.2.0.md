@@ -2,7 +2,7 @@
 
 - 上游版本：NeroNet 2.2.0（<https://github.com/RinkaSK/NeroNet/releases/tag/v2.2.0>）
 - 镜像标签：`ghcr.io/yukangxi/neronet-linux-container:2.2.0`、`:latest`
-- index digest：`sha256:72df576a384f316c1bb19d36500a4854fa1b63fc9446eba1afafafdec7ae085f`（`linux/amd64`）
+- 清单 digest：`sha256:08ff9f9a28de2af0408d72d65c39f352c033985036606e9453b968d444bc56a8`（`linux/amd64`，Docker schema2 单架构清单，老版本 Docker 与 NAS 可直接拉取；`:2.2.0` 与 `:latest` 同指该清单）
 - 对应代码提交：`2d9f5bf`
 - 构建方式：在已有 2.2.0 镜像上增量叠加，只替换网页与入口脚本，基础层与 QQ 客户端未重建
 
