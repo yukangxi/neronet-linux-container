@@ -45,23 +45,45 @@ function publicHint() {
   return p ? 'http://<宿主机IP>:' + p + '/' : 'http://<宿主机IP>:<你 docker run -p 时写的宿主端口>/';
 }
 
-const INFO_FILE = path.join(DATA, '首次访问信息.txt');
+// 初始密码文件：首次启动时写下访问密码，用户改过密码后就删掉，
+// 页面的「设置」里能看到它在不在、以及内容。
+const INIT_PASS_FILE = path.join(DATA, 'webui-initial-password.txt');
+const PASS_CHANGED_MARK = path.join(DATA, '.webui-password-changed');
 
 function writeInfoFile(pass) {
   const lines = [
-    'NeroNet 网页访问信息（首次启动生成，登录后可在页面「设置」里改密码）',
+    'NeroNet 网页初始访问密码（在页面「设置」里改过密码后，本文件会自动删除）',
     '',
-    '容器内地址：http://127.0.0.1:' + PORT + '/',
-    '宿主机地址：' + publicHint(),
     '访问密码：' + pass,
-    '',
-    'NeroNet 管理界面：http://<宿主机IP>:' + (process.env.QQ_ADMIN_PORT || '5099') + '/',
-    '（管理界面的密码是第一次打开该页面时由 NeroNet 自己设置的，不是上面这个访问密码）'
+    '访问地址：' + publicHint()
   ];
   try {
-    fs.writeFileSync(INFO_FILE, lines.join('\n') + '\n', { mode: 0o600 });
-    fs.chmodSync(INFO_FILE, 0o600);
-  } catch (e) { log('写首次访问信息失败', e.message); }
+    fs.writeFileSync(INIT_PASS_FILE, lines.join('\n') + '\n', { mode: 0o600 });
+    fs.chmodSync(INIT_PASS_FILE, 0o600);
+    log('初始密码已写入 ' + INIT_PASS_FILE);
+  } catch (e) { log('写初始密码文件失败', e.message); }
+}
+
+function initialPassInfo() {
+  let exists = false, password = '';
+  try {
+    exists = fs.existsSync(INIT_PASS_FILE);
+    if (exists) {
+      const m = fs.readFileSync(INIT_PASS_FILE, 'utf8').match(/^访问密码：(.*)$/m);
+      password = m ? m[1].trim() : '';
+    }
+  } catch {}
+  const changed = fs.existsSync(PASS_CHANGED_MARK);
+  return { exists, password, changed, file: INIT_PASS_FILE, dir: DATA };
+}
+
+// 老数据卷升级上来的情况：没有初始密码文件，但环境变量里的密码仍然是当前密码，
+// 说明用户没改过密码，就补写一份；环境变量对不上，说明早就改过密码了。
+function ensureInitialPassword() {
+  if (!authCfg() || fs.existsSync(INIT_PASS_FILE)) return;
+  const env = String(process.env.QQ_WEB_PASSWORD || '');
+  if (env && checkPass(env)) { writeInfoFile(env); return; }
+  try { fs.writeFileSync(PASS_CHANGED_MARK, 'password changed\n', { mode: 0o600 }); } catch {}
 }
 
 // 首次启动：没有配置文件就按环境变量生成一份。
@@ -247,32 +269,49 @@ function shapeQr(j) {
   };
 }
 
-// 让登录代理去要一张新码，并等文件落盘（内核是异步事件回图，通常 1s 内到）
-let qrBusy = null;
-async function qrTrigger(waitMs = 8000) {
-  if (qrBusy) return qrBusy;
-  qrBusy = (async () => {
-    const r = await agent('/qr/refresh', '{}');
-    const deadline = Date.now() + (r && r.ok ? waitMs : 1500);
-    while (Date.now() < deadline) {
-      const s = shapeQr(readQrFile());
-      if (s.state === 'ok') return s;
-      await new Promise(res => setTimeout(res, 300));
-    }
-    return null;
-  })();
-  try { return await qrBusy; } finally { qrBusy = null; }
+// 让登录代理去要一张新码。内核是异步事件回图，容器刚启动要十几秒才接入 QQ，
+// 所以这里只踢一脚、最多等两秒，剩下的交给前端轮询，页面不会一直转圈。
+let qrKickAt = 0;
+let qrWantAfter = 0;   // 用户点了「换一张」后，不能把点击之前的旧码再发给他
+
+function qrKick() {
+  if (Date.now() - qrKickAt < 2000) return;
+  qrKickAt = Date.now();
+  agent('/qr/refresh', '{}').then(r => {
+    if (!r || !r.ok) log('取二维码 内核尚未就绪，稍后重试');
+  }).catch(() => {});
+}
+
+function takeQr() {
+  if (qrWantAfter && Date.now() - qrWantAfter > 30000) qrWantAfter = 0;
+  const j = readQrFile();
+  const s = shapeQr(j);
+  if (s.state !== 'ok') return null;
+  if (qrWantAfter && (Number(j.at) || 0) < qrWantAfter - 1500) return null;
+  return s;
 }
 
 async function qrJson(fresh) {
-  let s = shapeQr(readQrFile());
-  if (s.state === 'ok') return s;
-  // 没有码或已过期：主动让内核出一张，用户不用先点按钮
-  const got = await qrTrigger(fresh ? 8000 : 6000);
-  if (got) return got;
-  s = shapeQr(readQrFile());
-  if (s.state === 'none') return { state: 'none', rows: null, message: '二维码还没生成出来，请点「获取二维码」重试' };
-  return s;
+  if (fresh) qrWantAfter = Date.now();
+  if (!fresh) {
+    const cur = takeQr();
+    if (cur) return cur;
+  }
+  qrKick();
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    await new Promise(res => setTimeout(res, 300));
+    const s = takeQr();
+    if (s) { qrWantAfter = 0; return s; }
+    qrKick();
+  }
+  const s = takeQr();
+  if (s) { qrWantAfter = 0; return s; }
+  const prev = shapeQr(readQrFile()).state;
+  return {
+    state: 'pending', rows: null, prev,
+    message: prev === 'expired' ? '上一张二维码已过期，正在换新的…' : '正在向 QQ 申请二维码，请稍候…'
+  };
 }
 
 async function readBody(req, limit = 8192) {
@@ -314,13 +353,22 @@ const server = http.createServer(async (req, res) => {
 
   // ---- 页面设置：访问地址信息 ----
   if (p === '/qq/info') {
+    const init = initialPassInfo();
     return sendJson(res, 200, {
       ok: true,
       webPort: PORT,
       adminPort: Number(process.env.QQ_ADMIN_PORT || 5099),
       hostHint: publicHint(),
-      prefix: String(req.headers['x-forwarded-prefix'] || '')
+      prefix: String(req.headers['x-forwarded-prefix'] || ''),
+      initialPassword: { exists: init.exists, changed: init.changed, file: init.file, dir: init.dir }
     });
+  }
+
+  // ---- 页面设置：查看初始密码（改过密码后文件已删除，就返回不存在）----
+  if (p === '/qq/initial') {
+    const init = initialPassInfo();
+    if (!init.exists) return sendJson(res, 200, { ok: false, error: '初始密码文件已删除（改过密码后不再保留）' });
+    return sendJson(res, 200, { ok: true, password: init.password, file: init.file });
   }
 
   // ---- 页面设置：修改访问密码（校验旧密码，成功后轮换会话密钥）----
@@ -339,9 +387,12 @@ const server = http.createServer(async (req, res) => {
     try {
       fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret }), { mode: 0o600 });
       authCache = undefined;
+      // 已经改过密码，初始密码文件不再保留
+      try { fs.rmSync(INIT_PASS_FILE, { force: true }); } catch {}
+      try { fs.writeFileSync(PASS_CHANGED_MARK, 'password changed\n', { mode: 0o600 }); } catch {}
       // 换了密钥，其它设备上的登录全部失效；当前这台重新签一个，避免自己被踢下线
       setCookie(req, res, newSession(), Math.floor(SESSION_TTL / 1000));
-      log('访问密码已修改，其他设备的登录已失效');
+      log('访问密码已修改，初始密码文件已删除，其他设备的登录已失效');
       return sendJson(res, 200, { ok: true });
     } catch (e) {
       log('修改访问密码失败', e.message);
@@ -456,10 +507,11 @@ const server = http.createServer(async (req, res) => {
 });
 
 bootstrapAuth();
+ensureInitialPassword();
 server.listen(PORT, HOST, () => {
   log('QQ 网页服务已启动');
   log('  容器内访问：http://127.0.0.1:' + PORT + '/');
   log('  宿主机访问：' + publicHint());
   log('  NeroNet 管理界面（首次打开时自行设置密码）：http://<宿主机IP>:' + (process.env.QQ_ADMIN_PORT || '5099') + '/');
-  log('  访问密码可在页面右上角「设置」里修改');
+  log('  初始密码：' + INIT_PASS_FILE + '（登录后在聊天界面右上角「设置」里可查看、修改，改密后文件自动删除）');
 });

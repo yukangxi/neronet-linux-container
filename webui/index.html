@@ -72,6 +72,9 @@
     filter:blur(60px);
   }
 
+  /* hidden 属性优先于下方按类设置的 display，避免隐藏元素又被显示出来 */
+  [hidden] { display:none !important; }
+
   /* ---------- 通用控件 ---------- */
   button {
     min-height:var(--ctrl); padding:0 16px;
@@ -307,7 +310,7 @@
   </div>
   <div class="actions">
     <button id="reload" type="button">刷新</button>
-    <button id="setBtn" class="icon-btn" type="button" aria-label="设置" title="设置">
+    <button id="setBtn" class="icon-btn" type="button" aria-label="设置" title="设置" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.9 19a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 5 8.9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
     <button id="themeBtn" class="icon-btn" type="button" aria-label="切换到亮色模式" title="切换到亮色模式">
@@ -329,8 +332,8 @@
 
   <div id="loginView">
     <div class="hero">
-      <h1>登录你的 QQ</h1>
-      <p>登录后可以在网页里查看和发送消息，和手机上看到的是同一份聊天记录。</p>
+      <h1>登录 QQ</h1>
+      <p>登录后可在这里收发消息。</p>
     </div>
 
     <div class="card">
@@ -341,23 +344,23 @@
       </div>
 
       <section class="lpage on" id="pageQr">
-        <p class="lead">用手机 QQ 扫一扫</p>
-        <p class="desc">打开手机 QQ，点右上角的「+」，选择「扫一扫」，对准下面的二维码即可。</p>
+        <p class="lead">手机扫码登录</p>
+        <p class="desc">手机 QQ 右上角「+」→「扫一扫」。</p>
         <div class="qrCard blank" id="qrCard">
           <div id="qr"></div>
           <img id="qrImg" alt="登录二维码">
-          <div class="ph" id="qrPh">点下面的按钮，生成登录二维码</div>
+          <div class="ph" id="qrPh">点下方「获取二维码」</div>
         </div>
         <div class="bar">
           <button id="refreshShot" class="btn-primary" type="button">获取二维码</button>
         </div>
         <div class="state" id="shotState"></div>
-        <div class="tip">二维码大约两分钟内有效。过期了不用急，点「获取二维码」换一张就行。</div>
+        <div class="tip">二维码 2 分钟内有效，过期点「获取二维码」换一张。</div>
       </section>
 
       <section class="lpage" id="pagePwd">
-        <p class="lead">用 QQ 号和密码登录</p>
-        <p class="desc">如果这台电脑第一次登录这个 QQ，手机会要求你确认一次，这是 QQ 的安全检查，正常操作。</p>
+        <p class="lead">账号密码登录</p>
+        <p class="desc">首次登录需在手机上确认，属正常安全检查。</p>
         <div class="fields">
           <label class="fld"><span>QQ 号</span>
             <input id="pwdUin" inputmode="numeric" autocomplete="username" placeholder="例如 10001"></label>
@@ -367,32 +370,32 @@
         </div>
         <div class="state" id="pwdState"></div>
         <div class="vTip" id="proofBox" hidden>
-          QQ 觉得这次登录有风险，需要先做一次安全验证：
-          <a id="proofLink" target="_blank" rel="noopener noreferrer">在新窗口完成验证</a>
+          需要安全验证：
+          <a id="proofLink" target="_blank" rel="noopener noreferrer">在新窗口完成</a>
           <div class="row2" style="margin-top:8px">
             <button id="capStart" class="btn-primary" type="button">在这里验证</button>
-            <button id="proofCheck" type="button">我已完成验证</button>
+            <button id="proofCheck" type="button">我已完成</button>
           </div>
           <div class="state" id="proofState"></div>
         </div>
-        <div class="tip">密码只在你自己的浏览器里变成一串校验码再发出去，我们不会保存你的密码。</div>
+        <div class="tip">密码只在浏览器内转为校验码，不会上传明文。</div>
       </section>
 
       <section class="lpage" id="pageQuick">
         <p class="lead">一键登录</p>
-        <p class="desc">这台电脑上的 QQ 以前登录过的账号，点一下就能继续使用。</p>
+        <p class="desc">本机登录过的账号，点一下直接登录。</p>
         <div class="fields" id="quickList"><div class="hint">正在读取本机账号…</div></div>
         <div class="bar">
           <button id="quickRefresh" type="button">刷新列表</button>
         </div>
         <div class="state" id="quickState"></div>
-        <div class="tip">如果列表是空的，请先在上面的「手机扫码」或「账号密码」里登录一次。</div>
+        <div class="tip">列表为空时，先用扫码或账号密码登录一次。</div>
       </section>
     </div>
   </div>
 
   <div id="chat">
-    <div class="hint" id="chatEmpty">从左边选一个群或好友，就能看到聊天记录</div>
+    <div class="hint" id="chatEmpty">选一个会话查看消息</div>
     <div id="chatHead">
       <button id="back" type="button">返回</button>
       <div class="name" id="chatName"></div>
@@ -409,48 +412,56 @@
 <div class="vmodal" id="vModal" hidden>
   <div class="vmodalCard" role="dialog" aria-modal="true" aria-labelledby="verifyTitle">
     <button class="vclose" id="vClose" type="button" aria-label="关闭">&times;</button>
-    <h2 id="verifyTitle">请在手机上确认这次登录</h2>
-    <div class="vTip" id="verifyTip">用手机 QQ「扫一扫」下面的二维码，然后在手机上点「确认登录」。</div>
+    <h2 id="verifyTitle">请在手机上确认</h2>
+    <div class="vTip" id="verifyTip">手机 QQ 扫码后点「确认登录」。</div>
     <div class="qrCard blank" id="vQrCard">
       <div id="vQr"></div>
       <div class="ph" id="vQrPh">正在生成二维码…</div>
     </div>
     <div class="bar">
-      <button id="vQrBtn" type="button">换一张二维码</button>
-      <button id="verifyAgain" class="btn-primary" type="button">我已经确认了</button>
+      <button id="vQrBtn" type="button">换一张</button>
+      <button id="verifyAgain" class="btn-primary" type="button">我已确认</button>
     </div>
     <div class="state" id="verifyState"></div>
-    <div class="vTip">确认后页面会自动进入聊天界面，不用再点其他东西。</div>
+    <div class="vTip">确认后自动进入聊天。</div>
   </div>
 </div>
 
 
-<!-- 设置：访问地址、修改访问密码、NeroNet 管理端入口 -->
+<!-- 设置：访问地址、初始密码、修改访问密码、NeroNet 管理端入口 -->
 <div class="vmodal" id="setModal" hidden>
   <div class="vmodalCard setCard" role="dialog" aria-modal="true" aria-labelledby="setTitle">
     <button class="vclose" id="setClose" type="button" aria-label="关闭">&times;</button>
     <h2 id="setTitle">设置</h2>
 
     <div class="setRow">
-      <label>当前访问地址</label>
+      <label>访问地址</label>
       <div class="setNote" id="setAddr">读取中…</div>
     </div>
 
     <div class="setRow">
-      <label for="oldPass">当前访问密码</label>
-      <input id="oldPass" type="password" autocomplete="current-password" placeholder="输入现在的密码">
+      <label>初始密码</label>
+      <div class="setNote" id="setInit">读取中…</div>
+      <div class="bar" id="setInitBar" hidden>
+        <button id="setInitShow" type="button">查看初始密码</button>
+      </div>
+    </div>
+
+    <div class="setRow">
+      <label for="oldPass">当前密码</label>
+      <input id="oldPass" type="password" autocomplete="current-password" placeholder="当前访问密码">
     </div>
     <div class="setRow">
       <label for="newPass">新密码</label>
       <input id="newPass" type="password" autocomplete="new-password" placeholder="至少 6 位">
     </div>
     <div class="setRow">
-      <label for="newPass2">再输一次新密码</label>
-      <input id="newPass2" type="password" autocomplete="new-password" placeholder="确认新密码">
+      <label for="newPass2">确认新密码</label>
+      <input id="newPass2" type="password" autocomplete="new-password" placeholder="再输一次">
     </div>
     <div class="bar">
       <button id="setCancel" type="button">取消</button>
-      <button id="setSave" class="btn-primary" type="button">保存新密码</button>
+      <button id="setSave" class="btn-primary" type="button">保存</button>
     </div>
     <div class="setMsg" id="setMsg"></div>
 
@@ -565,7 +576,7 @@ async function enterMain() {
   }
   busy(false);
   showLogin(true);
-  setPwdState('QQ 这边已经登录成功了，但读取账号信息有点慢，请点右上角「刷新」再试一次。', 'warn');
+  setPwdState('登录成功，但账号信息读取较慢，请点「刷新」。', 'warn');
   setMe('QQ 消息', '已登录，等待读取账号信息…', false);
 }
 
@@ -669,7 +680,7 @@ function paintQr(j) {
       qrGrid.classList.add('on');
     }
     qrCard.classList.remove('blank');
-    shotState.textContent = asImg ? '二维码好了，用手机 QQ 扫一扫即可（长按可存到相册）' : '二维码好了，用手机 QQ 扫一扫即可';
+    shotState.textContent = asImg ? '手机 QQ 扫码登录（长按可保存）' : '手机 QQ 扫码登录';
     shotState.className = 'state ok';
     return true;
   }
@@ -680,15 +691,15 @@ function paintQr(j) {
   qrImg.removeAttribute('src');
   qrCard.classList.add('blank');
   if (j && j.state === 'bad') {
-    $('#qrPh').textContent = '这张二维码没画好\n点下面按钮重新获取';
-    shotState.textContent = '二维码生成失败，请重新获取';
+    $('#qrPh').textContent = '二维码没生成好\n请重新获取';
+    shotState.textContent = '生成失败，请重新获取';
     shotState.className = 'state err';
   } else if (j && j.state === 'expired') {
-    $('#qrPh').textContent = '二维码已过期\n点下面按钮换一张';
-    shotState.textContent = '二维码已过期，点「获取二维码」换一张';
+    $('#qrPh').textContent = '二维码已过期\n点下方按钮换一张';
+    shotState.textContent = '已过期，请换一张';
     shotState.className = 'state warn';
   } else {
-    $('#qrPh').textContent = '点下面的按钮，生成登录二维码';
+    $('#qrPh').textContent = '点下方「获取二维码」';
     shotState.textContent = '';
     shotState.className = 'state';
   }
@@ -698,19 +709,21 @@ function paintQr(j) {
 async function loadQr(fresh) {
   const btn = $('#refreshShot');
   const label = btn.textContent;
-  if (fresh) { btn.disabled = true; btn.textContent = '正在获取…'; shotState.className = 'state'; }
+  btn.disabled = true; btn.textContent = '正在获取…';
+  shotState.className = 'state';
   try {
-    const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' + Date.now() : ''), { cache: 'no-store' });
-    const j = await r.json();
-    const ok = paintQr(j);
-    if (ok) qrLoaded = true;
-    else if (!fresh && j && j.state === 'none') {
-      // 第一次打开时内核还在出码，服务端已经去要了，稍等再取一次
-      shotState.textContent = '正在生成二维码…';
+    for (let i = 0; i < 21; i++) {
+      const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' : '?t=') + Date.now(), { cache: 'no-store' });
+      const j = await r.json();
+      if (paintQr(j)) { qrLoaded = true; return; }
+      // 内核刚启动时接入 QQ 要十几秒，服务端先回「在申请」，这里小步重试
+      if (!j || (j.state !== 'pending' && j.state !== 'none') || i === 20) { qrLoaded = true; return; }
+      $('#qrPh').textContent = '正在申请二维码\n请稍等';
+      shotState.textContent = j.message || '正在向 QQ 申请二维码，请稍候…';
       shotState.className = 'state';
       await sleep(1500);
-      return loadQr(true);
-    } else qrLoaded = true;
+      fresh = false;
+    }
   } catch (e) {
     shotState.textContent = '网络不太顺畅，请稍后重试';
     shotState.className = 'state err';
@@ -724,7 +737,12 @@ function showLogin(on) {
   $('#loginView').classList.toggle('on', on);
   $('#main').classList.toggle('login', on);
   $('#list').style.display = on ? 'none' : '';
-  if (on) setPage(curPage || 'qr');
+  // 设置只在进入聊天界面后可用
+  $('#setBtn').hidden = on;
+  if (on) {
+    closeSettings();
+    setPage(curPage || 'qr');
+  }
 }
 
 /* ---------- 密码：只在本地算摘要，明文不出浏览器 ---------- */
@@ -783,12 +801,12 @@ function setPwdState(t, kind) { const el = $('#pwdState'); el.textContent = t; e
 const NEED_VERIFY = new Set(['140022010', '140022011', '140022013']);
 const LOGIN_TEXT = {
   '0': '登录成功',
-  '140022008': '需要先完成一次安全验证',
-  '140022010': '这是一台新设备，需要手机 QQ 扫码确认',
-  '140022011': '这是一台新设备，需要手机 QQ 扫码确认',
-  '140022012': '确认已过期，请重新输入密码登录',
-  '140022013': '这是一台新设备，需要手机 QQ 扫码确认',
-  '140022015': '登录状态已失效，请重新登录'
+  '140022008': '需要安全验证',
+  '140022010': '新设备，请扫码确认',
+  '140022011': '新设备，请扫码确认',
+  '140022012': '确认已过期，请重新登录',
+  '140022013': '新设备，请扫码确认',
+  '140022015': '登录已失效，请重新登录'
 };
 
 function applyLoginState(st, sel) {
@@ -810,7 +828,7 @@ function verifyShow(on) {
 $('#vClose').onclick = () => {
   stopVPoll();
   verifyShow(false);
-  setPwdState('已关闭确认窗口，需要的话可以重新点「登录」', 'warn');
+  setPwdState('已关闭确认窗口，可重新点「登录」', 'warn');
 };
 $('#vModal').addEventListener('click', e => {
   if (e.target === e.currentTarget) $('#vClose').click();
@@ -860,21 +878,21 @@ function startVPoll() {
     const waited = Date.now() - vStarted;
     if (waited > 150000) {
       stopVPoll();
-      vStatus('二维码过期了，点「换一张二维码」重新获取', 'warn');
+      vStatus('二维码已过期，点「换一张」重新获取', 'warn');
       return;
     }
     const r = await qqApi('state', {});
     const st = (r && r.state) || {};
     const v = (r && r.verify) || null;
     if (st.loggedIn) { loginOk(); return; }
-    if (v && v.result === 0) { vStatus('手机那边已经确认了，正在完成登录…', 'ok'); return; }
+    if (v && v.result === 0) { vStatus('手机已确认，正在完成登录…', 'ok'); return; }
     if (v && (v.result === 1 || v.result === 2)) {
       stopVPoll();
-      vStatus('手机那边取消了这次登录，请重新点「登录」', 'err');
+      vStatus('手机上取消了登录，请重新登录', 'err');
       return;
     }
     if (waited > 20000) {
-      vStatus('还在等手机确认。如果已经扫过了，请在手机上点「确认登录」。', 'warn');
+      vStatus('等待手机确认，扫码后在手机上点「确认登录」', 'warn');
     }
   }, 2000);
 }
@@ -895,26 +913,26 @@ async function startVerify(uin, fresh) {
     const p = await qqApi('verify_page_qr', { uin });
     if (p && p.ok && Array.isArray(p.rows) && p.rows.length) {
       paintVerify(p.rows);
-      setPwdState('需要手机确认这次登录', 'warn');
-      vStatus('用手机 QQ 扫一扫上面的二维码，然后在手机上点「确认登录」', 'ok');
+      setPwdState('需要手机确认', 'warn');
+      vStatus('手机 QQ 扫码后点「确认登录」', 'ok');
       startVPoll();
       return;
     }
     paintVerify(null);
-    $('#vQrPh').textContent = '二维码暂时没生成出来\n点下面按钮重试';
-    vStatus('这次没能拿到确认二维码，点「换一张二维码」重试；也可以点右上角关闭，改用「手机扫码」登录。', 'err');
+    $('#vQrPh').textContent = '二维码没生成出来\n点下方按钮重试';
+    vStatus('没拿到确认码，可点「换一张」重试，或关闭后改用「手机扫码」。', 'err');
     startVPoll();
     return;
   }
   paintVerify(j.rows);
-  setPwdState('需要手机确认这次登录', 'warn');
-  vStatus('用手机 QQ 扫一扫上面的二维码，然后在手机上点「确认登录」', 'ok');
+  setPwdState('需要手机确认', 'warn');
+  vStatus('手机 QQ 扫码后点「确认登录」', 'ok');
   startVPoll();
 }
 
 $('#vQrBtn').onclick = async () => {
   const uin = (lastUin || $('#pwdUin').value.trim() || '');
-  if (!/^\d{5,12}$/.test(uin)) { vStatus('请先在「账号密码」里填好 QQ 号', 'err'); return; }
+  if (!/^\d{5,12}$/.test(uin)) { vStatus('请先在「账号密码」填好 QQ 号', 'err'); return; }
   stopVPoll();
   await startVerify(uin, true);
 };
@@ -922,7 +940,7 @@ $('#verifyAgain').onclick = async () => {
   const r = await qqApi('state', {});
   const st = (r && r.state) || {};
   if (st.loggedIn) return loginOk();
-  vStatus('已重新检查，手机上点「确认登录」后这里会自动进入', 'warn');
+  vStatus('已重新检查，确认后自动进入', 'warn');
   if (!vpoll) startVPoll();
 };
 
@@ -930,7 +948,7 @@ $('#verifyAgain').onclick = async () => {
 $('#pwdBtn').onclick = async () => {
   const uin = $('#pwdUin').value.trim();
   const pass = $('#pwdPass').value;
-  if (!/^\d{5,12}$/.test(uin)) { setPwdState('请填写正确的 QQ 号', 'err'); return; }
+  if (!/^\d{5,12}$/.test(uin)) { setPwdState('QQ 号不正确', 'err'); return; }
   if (!pass) { setPwdState('请填写密码', 'err'); return; }
   const btn = $('#pwdBtn');
   btn.disabled = true;
@@ -939,7 +957,7 @@ $('#pwdBtn').onclick = async () => {
   verifyShow(false);
   paintVerify(null);
   proofShow('');
-  setPwdState('正在核对账号和密码…');
+  setPwdState('正在核对…');
   lastUin = uin;
   lastMd5 = md5hex(pass);
   try {
@@ -954,7 +972,7 @@ $('#pwdBtn').onclick = async () => {
     if (code === '0') { loginOk(); return; }
     if (NEED_VERIFY.has(code)) {
       $('#pwdPass').value = '';
-      setPwdState('这是一台新设备，请在弹窗里用手机扫码确认');
+      setPwdState('新设备，请扫码确认');
       await startVerify(uin);
       return;
     }
@@ -1015,7 +1033,7 @@ function loadCapSdk() {
 async function startCap() {
   if (!capCtx || !capCtx.sid) { proofStatus('没有待验证的登录，请重新输入密码登录', 'err'); return; }
   proofStatus('正在打开安全验证…');
-  if (!(await loadCapSdk())) { proofStatus('验证框没加载出来，可以点上面的链接在新窗口完成', 'err'); return; }
+  if (!(await loadCapSdk())) { proofStatus('验证框没加载出来，请点上面的链接在新窗口完成', 'err'); return; }
   capSession = { aid: capCtx.aid, loginAppId: capCtx.loginAppId, uin: capCtx.uin, sid: capCtx.sid };
   proofStatus('完成验证后会自动继续登录…');
   try {
@@ -1024,11 +1042,11 @@ async function startCap() {
       login_appid: capSession.loginAppId, uin: capSession.uin, sid: capSession.sid
     });
     cap.show();
-  } catch (e) { proofStatus('验证框打不开，可以点上面的链接在新窗口完成', 'err'); }
+  } catch (e) { proofStatus('验证框打不开，请点上面的链接在新窗口完成', 'err'); }
 }
 
 async function onCapRes(res) {
-  if (!res || res.ret !== 0 || !res.ticket) { proofStatus('验证还没完成，可以再点一次「在这里验证」', 'warn'); return; }
+  if (!res || res.ret !== 0 || !res.ticket) { proofStatus('还没完成，可再点「在这里验证」', 'warn'); return; }
   const cs = capSession;
   if (!lastMd5 || !lastUin || !cs || !cs.sid) { proofStatus('登录状态已失效，请重新输入密码', 'err'); return; }
   proofStatus('验证通过，正在继续登录…');
@@ -1042,7 +1060,7 @@ async function onCapRes(res) {
     const code = rr.result === undefined ? '' : String(rr.result);
     if (code === '0') { loginOk(); return; }
     if (NEED_VERIFY.has(code)) {
-      proofStatus('验证通过了，但这是一台新设备，还需要手机扫码确认', 'warn');
+      proofStatus('验证通过，还需手机扫码确认', 'warn');
       await startVerify(lastUin);
       return;
     }
@@ -1073,7 +1091,7 @@ function startProofPoll() {
     const left = Math.ceil((300000 - (Date.now() - started)) / 1000);
     if (left <= 0) {
       stopProofPoll();
-      proofStatus('等了几分钟还没结果，请重新登录，或改用「手机扫码」', 'err');
+      proofStatus('等待超时，请重新登录或改用手机扫码', 'err');
       return;
     }
     const code = await proofProbe();
@@ -1123,7 +1141,7 @@ async function loadQuick(force) {
   const list = (r && r.ok && Array.isArray(r.list)) ? r.list : [];
   box.replaceChildren();
   if (!list.length) {
-    box.innerHTML = '<div class="hint">这台电脑上还没有登录记录</div>';
+    box.innerHTML = '<div class="hint">暂无登录记录</div>';
     $('#quickState').textContent = '';
     return;
   }
@@ -1157,7 +1175,7 @@ async function quickLogin(uin, btn) {
     const st = (await qqApi('state', {})).state || {};
     if (st.loggedIn) { loginOk(); return; }
     applyLoginState(st, '#quickState');
-    if (!st.loginCode) el.textContent = '已提交，正在等待 QQ 返回结果…';
+    if (!st.loginCode) el.textContent = '已提交，等待结果…';
   } finally {
     btn.disabled = false;
   }
@@ -1209,7 +1227,7 @@ async function loadConvos() {
   if (!groups.length && !friends.length) {
     const bad = (g.status !== 'ok' && f.status !== 'ok');
     $('#convos').innerHTML = '<div class="hint">' + (bad
-      ? '暂时连不上 QQ，请稍后点右上角「刷新」重试'
+      ? '暂时连不上 QQ，请点「刷新」重试'
       : '还没有群聊或好友') + '</div>';
     return;
   }
@@ -1247,7 +1265,7 @@ function renderHistory(list) {
   const box = $('#msgs');
   box.innerHTML = '';
   if (!list.length) {
-    box.innerHTML = '<div class="hint">这里还没有消息，发一条试试</div>';
+    box.innerHTML = '<div class="hint">还没有消息</div>';
     return;
   }
   for (const m of list) addMsg(m);
@@ -1303,7 +1321,7 @@ async function send() {
 function friendly(msg) {
   const s = String(msg || '');
   if (!s) return 'QQ 没有响应，请稍后再试';
-  if (/qq-unreachable|ECONN|fetch failed|socket|upstream/i.test(s)) return '暂时连不上 QQ，请稍后点右上角「刷新」重试';
+  if (/qq-unreachable|ECONN|fetch failed|socket|upstream/i.test(s)) return '暂时连不上 QQ，请点「刷新」重试';
   if (/timeout|time-out/i.test(s)) return 'QQ 响应太慢，请稍后再试';
   if (/uin-invalid/.test(s)) return 'QQ 号格式不对';
   return s.length > 90 ? s.slice(0, 90) + '…' : s;
@@ -1335,20 +1353,36 @@ async function openSettings() {
   $('#setModal').hidden = false;
   setSay('');
   $('#oldPass').value = ''; $('#newPass').value = ''; $('#newPass2').value = '';
+  const here = (location.origin + location.pathname).replace(/\/+$/, '/');
+  $('#setAddr').textContent = here;
+  $('#setInit').textContent = '读取中…';
+  $('#setInitBar').hidden = true;
   const info = await qqApi('info', {});
-  const here = location.origin + location.pathname;
   if (info && info.ok) {
-    $('#setAddr').innerHTML = '你现在用的地址：<br>' + esc(here) +
-      '<br>容器内可直接访问 <code>http://127.0.0.1:' + info.webPort + '/</code>' +
-      '<br>外部访问需映射端口后使用：<code>' + esc(info.hostHint) + '</code>';
+    const ip = info.initialPassword || {};
+    if (ip.exists) {
+      $('#setInit').innerHTML = '文件：<code>' + esc(ip.file || '') + '</code><br>改过密码后自动删除';
+      $('#setInitBar').hidden = false;
+    } else {
+      $('#setInit').textContent = ip.changed ? '已改过密码，初始密码文件已删除' : '暂无初始密码文件';
+    }
     const admin = location.protocol + '//' + location.hostname + ':' + info.adminPort + '/';
-    $('#setAdmin').innerHTML = 'NeroNet 管理界面（可选）：<a href="' + esc(admin) + '" target="_blank" rel="noopener">' +
-      esc(admin) + '</a><br>该界面的密码由 NeroNet 自己在第一次打开时设置，' +
-      '和上面的网页访问密码不是同一个，本页也无法显示它。';
-    if (!info.adminPort || location.port === String(info.adminPort)) $('#setAdmin').textContent = 'NeroNet 管理界面未映射到外部，需要时给容器加 <code>-p 5099:5099</code>。';
+    $('#setAdmin').innerHTML = 'NeroNet 管理界面：<a href="' + esc(admin) + '" target="_blank" rel="noopener">' +
+      esc(admin) + '</a><br>密码由 NeroNet 首次打开时设置。';
   } else {
-    $('#setAddr').textContent = here;
-    $('#setAdmin').textContent = '暂时读不到接口信息，访问地址以上面这个为准。';
+    $('#setInit').textContent = '读取失败，请重试';
+    $('#setAdmin').textContent = '';
+  }
+}
+
+async function showInitialPass() {
+  const r = await qqApi('initial', {});
+  if (r && r.ok) {
+    $('#setInit').innerHTML = '初始密码：<code>' + esc(r.password || '') + '</code><br>文件：<code>' + esc(r.file || '') + '</code>';
+    $('#setInitBar').hidden = true;
+  } else {
+    setSay((r && r.error) || '读取失败', 'err');
+    $('#setInitBar').hidden = true;
   }
 }
 
@@ -1357,23 +1391,26 @@ function closeSettings() { $('#setModal').hidden = true; }
 async function saveSettings() {
   const oldPass = $('#oldPass').value;
   const a = $('#newPass').value, b = $('#newPass2').value;
-  if (!oldPass) return setSay('请先输入现在的密码', 'err');
+  if (!oldPass) return setSay('请输入当前密码', 'err');
   if (a.length < 6) return setSay('新密码至少 6 位', 'err');
-  if (a !== b) return setSay('两次输入的新密码不一样', 'err');
+  if (a !== b) return setSay('两次输入不一致', 'err');
   const btn = $('#setSave');
   btn.disabled = true;
   setSay('正在保存…');
   const r = await qqApi('passwd', { old: oldPass, new: a });
   btn.disabled = false;
   if (r && r.ok) {
-    setSay('密码已更新，其他设备上的登录会自动失效', 'ok');
+    setSay('已保存，其他设备需重新登录', 'ok');
     $('#oldPass').value = ''; $('#newPass').value = ''; $('#newPass2').value = '';
+    $('#setInit').textContent = '已改过密码，初始密码文件已删除';
+    $('#setInitBar').hidden = true;
   } else {
-    setSay((r && r.error) || '保存失败，请稍后再试', 'err');
+    setSay((r && r.error) || '保存失败，请重试', 'err');
   }
 }
 
 $('#setBtn').onclick = openSettings;
+$('#setInitShow').onclick = showInitialPass;
 $('#setClose').onclick = closeSettings;
 $('#setCancel').onclick = closeSettings;
 $('#setSave').onclick = saveSettings;

@@ -23,7 +23,8 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 - **新增网页登录**：手机 QQ 扫码、账号密码、本机记录一键登录，三条路都在页面上完成，不再依赖 VNC。
 - **新设备验证**：账密登录遇到新设备验证时，页面直接弹出验证二维码，手机确认后完成登录。
 - **失败重试与提示**：读取账号信息失败会自动重试；错误提示全部改为中文说明，不再出现英文错误码。
-- **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成，密码文件在 `/data/qq-web-auth.json`。
+- **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成。
+  初始密码写在 `/data/webui-initial-password.txt`，登录进入聊天界面后可在右上角「设置」里查看、修改；改过密码后该文件自动删除。
 - **镜像自包含**：网页服务随容器一起启动，不需要宿主机再跑辅助进程或给 Docker Socket 权限。
 
 登录成功后，页面可以顺手看看群/好友和会话、发消息，但这只是登录后的**辅助视图**；
@@ -94,7 +95,9 @@ server {
 | `QQ_TOKEN` | 空 | 覆盖 OneBot accessToken；默认自动读取 `/data/bot/config/onebot_<QQ号>.json` |
 | `NERONET_VNC` | `1` | 设为 `0` 不启动 VNC |
 
-访问密码文件为 `/data/qq-web-auth.json`（权限 600）。忘记密码时删掉该文件重启容器，会按 `QQ_WEB_PASSWORD` 重新生成。
+访问密码保存在 `/data/qq-web-auth.json`（权限 600）。初始密码写在 `/data/webui-initial-password.txt`，
+登录后在聊天界面右上角「设置」里可查看初始密码、改密码，改密成功后该文件自动删除。
+忘记密码时删掉 `qq-web-auth.json` 重启容器，会按 `QQ_WEB_PASSWORD` 重新生成并重新写出初始密码文件。
 
 ## 从源码构建
 
