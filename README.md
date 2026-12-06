@@ -1,7 +1,7 @@
 # NeroNet Linux 容器镜像（网页登录辅助）
 
 [NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游二次发行镜像**：跟随上游构建，并在其上补网页登录。
-版本号沿用上游，必要时追加下游修订号；每个版本的具体变化见 [CHANGELOG.md](CHANGELOG.md)（一版一份）。
+版本号沿用上游，必要时追加下游修订号；每个版本的具体变化见下方「版本更新记录」，一版一份。
 
 本镜像只补一件事：**把 QQ 登录从「必须在容器里点图形界面」搬到浏览器**，不用装 VNC 客户端，
 手机扫码或填账号密码即可把 QQ 登进容器。
@@ -14,9 +14,16 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 | --- | --- |
 | 上游项目 | <https://github.com/RinkaSK/NeroNet> |
 | 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:latest`（也可换成任一版本标签） |
-| 版本说明 | 每个版本一份更新记录，入口见 [CHANGELOG.md](CHANGELOG.md) |
+| 版本说明 | 每个版本一份更新记录，见下方「版本更新记录」 |
 | 支持平台 | `linux/amd64` |
 | 许可证 | PolyForm Noncommercial License 1.0.0，**仅限非商业用途**，详见下文「许可与合规」 |
+
+## 版本更新记录
+
+| 版本 | 主要变化 | 更新说明 |
+| --- | --- | --- |
+| 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [CHANGELOG-2.2.0.md](CHANGELOG-2.2.0.md) |
+| 2.1.2 | 首个公开版本：NeroNet v2.1.2 + QQ + 虚拟显示一体化，网页扫码登录 | [CHANGELOG-2.1.2.md](CHANGELOG-2.1.2.md) |
 
 ## 主要功能
 
@@ -155,7 +162,6 @@ BASE_IMAGE=neronet:base ./scripts/build.sh
 | `overlay/` | 注入容器的登录增强与钩子（本项目自有代码） |
 | `webui/` | 内置网页登录服务与页面（本项目自有代码） |
 | `scripts/` | 构建与容器启动脚本 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本更新记录索引，逐版链接 |
 | `CHANGELOG-<版本>.md` | 单个版本的更新说明（新增 / 修改 / 修复） |
 | `docker-compose.yml` | 编排示例 |
 | `LICENSE`、`LICENSE.zh-CN.md` | 上游许可证原文与中文参考译文 |
