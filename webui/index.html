@@ -464,8 +464,6 @@
       <button id="setSave" class="btn-primary" type="button">保存</button>
     </div>
     <div class="setMsg" id="setMsg"></div>
-
-    <div class="setNote" id="setAdmin"></div>
   </div>
 </div>
 
@@ -1366,12 +1364,8 @@ async function openSettings() {
     } else {
       $('#setInit').textContent = ip.changed ? '已改过密码，初始密码文件已删除' : '暂无初始密码文件';
     }
-    const admin = location.protocol + '//' + location.hostname + ':' + info.adminPort + '/';
-    $('#setAdmin').innerHTML = 'NeroNet 管理界面：<a href="' + esc(admin) + '" target="_blank" rel="noopener">' +
-      esc(admin) + '</a><br>密码由 NeroNet 首次打开时设置。';
   } else {
     $('#setInit').textContent = '读取失败，请重试';
-    $('#setAdmin').textContent = '';
   }
 }
 

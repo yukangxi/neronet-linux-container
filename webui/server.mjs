@@ -60,7 +60,6 @@ function writeInfoFile(pass) {
   try {
     fs.writeFileSync(INIT_PASS_FILE, lines.join('\n') + '\n', { mode: 0o600 });
     fs.chmodSync(INIT_PASS_FILE, 0o600);
-    log('初始密码已写入 ' + INIT_PASS_FILE);
   } catch (e) { log('写初始密码文件失败', e.message); }
 }
 
@@ -98,9 +97,7 @@ function bootstrapAuth() {
     fs.mkdirSync(path.dirname(AUTH_CFG), { recursive: true });
     fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret: crypto.randomBytes(32).toString('base64url') }), { mode: 0o600 });
     authCache = undefined;   // 丢掉之前读失败的缓存，否则新密码校验永远不通过
-    log('已生成访问密码配置文件 ' + AUTH_CFG);
-    log('网页访问密码（' + (given ? '来自环境变量 QQ_WEB_PASSWORD' : '随机生成') + '）：' + pass);
-    log('容器内访问地址：http://127.0.0.1:' + PORT + '/    宿主机访问：' + publicHint());
+    log('已生成访问密码配置 ' + AUTH_CFG);
     writeInfoFile(pass);
   } catch (e) { log('写访问密码配置失败', e.message); }
 }
@@ -356,10 +353,6 @@ const server = http.createServer(async (req, res) => {
     const init = initialPassInfo();
     return sendJson(res, 200, {
       ok: true,
-      webPort: PORT,
-      adminPort: Number(process.env.QQ_ADMIN_PORT || 5099),
-      hostHint: publicHint(),
-      prefix: String(req.headers['x-forwarded-prefix'] || ''),
       initialPassword: { exists: init.exists, changed: init.changed, file: init.file, dir: init.dir }
     });
   }
@@ -509,9 +502,5 @@ const server = http.createServer(async (req, res) => {
 bootstrapAuth();
 ensureInitialPassword();
 server.listen(PORT, HOST, () => {
-  log('QQ 网页服务已启动');
-  log('  容器内访问：http://127.0.0.1:' + PORT + '/');
-  log('  宿主机访问：' + publicHint());
-  log('  NeroNet 管理界面（首次打开时自行设置密码）：http://<宿主机IP>:' + (process.env.QQ_ADMIN_PORT || '5099') + '/');
-  log('  初始密码：' + INIT_PASS_FILE + '（登录后在聊天界面右上角「设置」里可查看、修改，改密后文件自动删除）');
+  log('[qq-web] 已启动 ' + publicHint() + ' · 初始密码 ' + INIT_PASS_FILE + '（登录后在「设置」里改密，改密后自动删除）');
 });
