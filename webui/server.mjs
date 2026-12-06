@@ -85,6 +85,37 @@ function ensureInitialPassword() {
   try { fs.writeFileSync(PASS_CHANGED_MARK, 'password changed\n', { mode: 0o600 }); } catch {}
 }
 
+// 上游控制台（5099）的初始密码：首次启动时由 entrypoint 生成并写到数据目录。
+// 上游把它自己的密码写进 config/webui.json 后，若 updatedAt 晚于我们记录的时间，
+// 说明用户已经改过控制台密码，这时删掉文件、页面不再显示。
+const CONSOLE_PASS_FILE = path.join(DATA, 'neronet-console-initial-password.txt');
+const CONSOLE_CFG = path.join(DATA, 'bot', 'config', 'webui.json');
+
+function consolePassInfo() {
+  let password = '', at = '';
+  try {
+    if (!fs.existsSync(CONSOLE_PASS_FILE)) return { exists: false, password: '', file: CONSOLE_PASS_FILE };
+    const txt = fs.readFileSync(CONSOLE_PASS_FILE, 'utf8');
+    const p = txt.match(/^密码：(.*)$/m), t = txt.match(/^生成时间：(.*)$/m);
+    password = p ? p[1].trim() : '';
+    at = t ? t[1].trim() : '';
+  } catch { return { exists: false, password: '', file: CONSOLE_PASS_FILE }; }
+  if (!password) return { exists: false, password: '', file: CONSOLE_PASS_FILE };
+  // 用上游同样的算法核对：控制台密码已经改了（哈希对不上）就不再显示
+  try {
+    const cfg = JSON.parse(fs.readFileSync(CONSOLE_CFG, 'utf8'));
+    if (cfg && cfg.passwordSalt && cfg.passwordHash) {
+      const got = crypto.scryptSync(password, Buffer.from(cfg.passwordSalt, 'hex'), 64,
+        { N: 16384, r: 8, p: 1 }).toString('hex');
+      if (got !== String(cfg.passwordHash).toLowerCase()) {
+        try { fs.rmSync(CONSOLE_PASS_FILE, { force: true }); } catch {}
+        return { exists: false, password: '', file: CONSOLE_PASS_FILE };
+      }
+    }
+  } catch {}
+  return { exists: true, password, file: CONSOLE_PASS_FILE };
+}
+
 // 首次启动：没有配置文件就按环境变量生成一份。
 // 无论密码来自环境变量还是随机生成，都明确打到日志里，方便在面板的容器日志中查看。
 function bootstrapAuth() {
@@ -97,7 +128,8 @@ function bootstrapAuth() {
     fs.mkdirSync(path.dirname(AUTH_CFG), { recursive: true });
     fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret: crypto.randomBytes(32).toString('base64url') }), { mode: 0o600 });
     authCache = undefined;   // 丢掉之前读失败的缓存，否则新密码校验永远不通过
-    log('已生成访问密码配置 ' + AUTH_CFG);
+    // 只有首次生成时把密码输出到日志，之后不再打印
+    log('网页访问密码（首次生成，仅本次显示）：' + pass + '（同时写到 ' + INIT_PASS_FILE + '）');
     writeInfoFile(pass);
   } catch (e) { log('写访问密码配置失败', e.message); }
 }
@@ -351,10 +383,19 @@ const server = http.createServer(async (req, res) => {
   // ---- 页面设置：访问地址信息 ----
   if (p === '/qq/info') {
     const init = initialPassInfo();
+    const con = consolePassInfo();
     return sendJson(res, 200, {
       ok: true,
-      initialPassword: { exists: init.exists, changed: init.changed, file: init.file, dir: init.dir }
+      initialPassword: { exists: init.exists, changed: init.changed, file: init.file, dir: init.dir },
+      consolePassword: { exists: con.exists, file: con.file }
     });
+  }
+
+  // ---- 页面设置：查看 NeroNet 控制台初始密码（只在上游首次登录、密码未改过时存在）----
+  if (p === '/qq/console-initial') {
+    const con = consolePassInfo();
+    if (!con.exists) return sendJson(res, 200, { ok: false, error: '控制台密码不是初始密码（已改过或不是首次登录）' });
+    return sendJson(res, 200, { ok: true, password: con.password, file: con.file });
   }
 
   // ---- 页面设置：查看初始密码（改过密码后文件已删除，就返回不存在）----

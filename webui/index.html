@@ -447,6 +447,14 @@
       </div>
     </div>
 
+    <div class="setRow" id="setConsoleRow" hidden>
+      <label>控制台初始密码</label>
+      <div class="setNote" id="setConsole">首次登录时生成</div>
+      <div class="bar" id="setConsoleBar">
+        <button id="setConsoleShow" type="button">查看控制台密码</button>
+      </div>
+    </div>
+
     <div class="setRow">
       <label for="oldPass">当前密码</label>
       <input id="oldPass" type="password" autocomplete="current-password" placeholder="当前访问密码">
@@ -1364,8 +1372,27 @@ async function openSettings() {
     } else {
       $('#setInit').textContent = ip.changed ? '已改过密码，初始密码文件已删除' : '暂无初始密码文件';
     }
+    const con = info.consolePassword || {};
+    if (con.exists) {
+      $('#setConsoleRow').hidden = false;
+      $('#setConsole').textContent = '首次登录时生成，改过密码后不再显示';
+    } else {
+      $('#setConsoleRow').hidden = true;
+    }
   } else {
     $('#setInit').textContent = '读取失败，请重试';
+    $('#setConsoleRow').hidden = true;
+  }
+}
+
+async function showConsolePass() {
+  const r = await qqApi('console-initial', {});
+  if (r && r.ok) {
+    $('#setConsole').innerHTML = '密码：<code>' + esc(r.password || '') + '</code><br>文件：<code>' + esc(r.file || '') + '</code>';
+    $('#setConsoleBar').hidden = true;
+  } else {
+    setSay((r && r.error) || '读取失败', 'err');
+    $('#setConsoleRow').hidden = true;
   }
 }
 
@@ -1405,6 +1432,7 @@ async function saveSettings() {
 
 $('#setBtn').onclick = openSettings;
 $('#setInitShow').onclick = showInitialPass;
+$('#setConsoleShow').onclick = showConsolePass;
 $('#setClose').onclick = closeSettings;
 $('#setCancel').onclick = closeSettings;
 $('#setSave').onclick = saveSettings;
