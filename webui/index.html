@@ -702,8 +702,15 @@ async function loadQr(fresh) {
   try {
     const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' + Date.now() : ''), { cache: 'no-store' });
     const j = await r.json();
-    paintQr(j);
-    qrLoaded = true;
+    const ok = paintQr(j);
+    if (ok) qrLoaded = true;
+    else if (!fresh && j && j.state === 'none') {
+      // 第一次打开时内核还在出码，服务端已经去要了，稍等再取一次
+      shotState.textContent = '正在生成二维码…';
+      shotState.className = 'state';
+      await sleep(1500);
+      return loadQr(true);
+    } else qrLoaded = true;
   } catch (e) {
     shotState.textContent = '网络不太顺畅，请稍后重试';
     shotState.className = 'state err';
@@ -872,13 +879,13 @@ function startVPoll() {
   }, 2000);
 }
 
-async function startVerify(uin) {
+async function startVerify(uin, fresh) {
   verifyShow(true);
   paintVerify(null);
   vStatus('正在生成确认二维码…');
   let j = null;
   for (let i = 0; i < 3; i++) {
-    j = await qqApi('verify_qr', { uin });
+    j = await qqApi('verify_qr', fresh && i === 0 ? { uin, fresh: true } : { uin });
     if (j && j.state === 'ok' && Array.isArray(j.rows) && j.rows.length) break;
     await sleep(1500);
   }
@@ -909,7 +916,7 @@ $('#vQrBtn').onclick = async () => {
   const uin = (lastUin || $('#pwdUin').value.trim() || '');
   if (!/^\d{5,12}$/.test(uin)) { vStatus('请先在「账号密码」里填好 QQ 号', 'err'); return; }
   stopVPoll();
-  await startVerify(uin);
+  await startVerify(uin, true);
 };
 $('#verifyAgain').onclick = async () => {
   const r = await qqApi('state', {});

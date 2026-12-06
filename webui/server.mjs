@@ -231,19 +231,48 @@ function dropCache(prefix) {
   for (const k of cache.keys()) if (!prefix || k.startsWith(prefix)) cache.delete(k);
 }
 
-async function qrJson() {
-  try {
-    const j = JSON.parse(fs.readFileSync(AGENT_QR, 'utf8'));
-    if (!Array.isArray(j.matrix) || !j.matrix.length) return { state: 'none', rows: null };
-    const at = Number(j.at) || 0;
-    const ttl = Number(j.expireTime) || 120;
-    const left = Math.round((at + ttl * 1000 - Date.now()) / 1000);
-    if (left <= 0) return { state: 'expired', message: '二维码已过期，点刷新重新出码', at: new Date(at).toISOString(), age: -left, rows: null };
-    return {
-      state: 'ok', at: new Date(at).toISOString(), age: Math.round((Date.now() - at) / 1000),
-      left, size: j.size, rows: j.matrix.map(row => row.map(v => (v ? '1' : '0')).join(''))
-    };
-  } catch { return { state: 'none', rows: null }; }
+function readQrFile() {
+  try { return JSON.parse(fs.readFileSync(AGENT_QR, 'utf8')); } catch { return null; }
+}
+
+function shapeQr(j) {
+  if (!j || !Array.isArray(j.matrix) || !j.matrix.length) return { state: 'none', rows: null };
+  const at = Number(j.at) || 0;
+  const ttl = Number(j.expireTime) || 120;
+  const left = Math.round((at + ttl * 1000 - Date.now()) / 1000);
+  if (left <= 0) return { state: 'expired', message: '二维码已过期，点刷新重新出码', at: new Date(at).toISOString(), age: -left, rows: null };
+  return {
+    state: 'ok', at: new Date(at).toISOString(), age: Math.round((Date.now() - at) / 1000),
+    left, size: j.size, rows: j.matrix.map(row => row.map(v => (v ? '1' : '0')).join(''))
+  };
+}
+
+// 让登录代理去要一张新码，并等文件落盘（内核是异步事件回图，通常 1s 内到）
+let qrBusy = null;
+async function qrTrigger(waitMs = 8000) {
+  if (qrBusy) return qrBusy;
+  qrBusy = (async () => {
+    const r = await agent('/qr/refresh', '{}');
+    const deadline = Date.now() + (r && r.ok ? waitMs : 1500);
+    while (Date.now() < deadline) {
+      const s = shapeQr(readQrFile());
+      if (s.state === 'ok') return s;
+      await new Promise(res => setTimeout(res, 300));
+    }
+    return null;
+  })();
+  try { return await qrBusy; } finally { qrBusy = null; }
+}
+
+async function qrJson(fresh) {
+  let s = shapeQr(readQrFile());
+  if (s.state === 'ok') return s;
+  // 没有码或已过期：主动让内核出一张，用户不用先点按钮
+  const got = await qrTrigger(fresh ? 8000 : 6000);
+  if (got) return got;
+  s = shapeQr(readQrFile());
+  if (s.state === 'none') return { state: 'none', rows: null, message: '二维码还没生成出来，请点「获取二维码」重试' };
+  return s;
 }
 
 async function readBody(req, limit = 8192) {
@@ -354,8 +383,8 @@ const server = http.createServer(async (req, res) => {
     if (action === 'verify_qr') {
       const uin = String(q.uin || '').replace(/\D/g, '');
       if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
-      log('QQ 取验证二维码 uin=' + maskUin(uin));
-      return sendJson(res, 200, await agent('/verify/qr', JSON.stringify({ uin })));
+      log('QQ 取验证二维码 uin=' + maskUin(uin) + (q.fresh ? ' fresh' : ''));
+      return sendJson(res, 200, await agent('/verify/qr', JSON.stringify({ uin, fresh: !!q.fresh })));
     }
     if (action === 'verify_page_qr') {
       const uin = String(q.uin || '').replace(/\D/g, '');
@@ -397,8 +426,12 @@ const server = http.createServer(async (req, res) => {
 
   // ---- 登录二维码（登录代理直出矩阵）----
   if (p === '/qr.json' || p === '/shot.png') {
-    const j = await qrJson();
-    if (p === '/qr.json') return sendJson(res, 200, j);
+    const fresh = url.searchParams.get('fresh') === '1';
+    const j = await qrJson(fresh);
+    if (p === '/qr.json') {
+      if (fresh && j.state !== 'ok') log('取二维码', j.state);
+      return sendJson(res, 200, j);
+    }
     if (!j.rows) {
       res.writeHead(409, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(j.message || '还没有二维码，请点刷新二维码');

@@ -199,6 +199,7 @@
     var qr = null;            // 最近一次登录二维码
     var vqr = null;           // 最近一次新设备验证二维码
     var lastVerifyTry = 0;    // 上次向内核发起 loginUnusualDevice 的时刻，避免前端重试反复顶掉上下文
+    var verifyGen = 0;        // 账密登录轮次：每次提交密码都 +1，旧轮次的验证码一律不再返回
     // 140022010 返回里的新设备验证上下文：只驻留内存，不写盘、不写日志
     var lastSig = { newDevicePullQrCodeSig: '', unusualDeviceQrSig: '', uinToken: '', jumpUrl: '', jumpWord: '' };
     var lastMd5 = '';         // 仅供 verifyNewDeviceWithPwd 即时重试，一旦结束立刻清空
@@ -550,6 +551,11 @@
           try { recordEvent(k, args); } catch (e) {}
           try {
             if (k === 'onQRCodeGetPicture') storeQr(args[0]);
+            if (k === 'onQRCodeSessionFailed') {
+              // 内核把登录二维码会话判死了：丢掉旧码，下次要码会重新出
+              qr = null;
+              log('qr session failed ' + JSON.stringify(args).slice(0, 120));
+            }
             if (k === 'onUnusualDeviceVerifyState') storeVerifyState(args[0]);
             if (k === 'onUnusualDeviceVerifyResult') {
               var vr = args[0] || {};
@@ -997,7 +1003,7 @@
       } catch (e) { log('nd.login throw ' + String(e && (e.message || e)).slice(0, 140)); }
     }
 
-    function ndPoll(uin, token, strUrl) {
+    function ndPoll(uin, token, strUrl, gen) {
       ndStop('restart');
       var tok = String(token || '');
       if (!tok && strUrl) {
@@ -1007,17 +1013,26 @@
           if (v) tok = Buffer.from(v, 'utf8').toString('base64');
         } catch (e) {}
       }
-      nd = { uin: String(uin), tok: tok, at: Date.now(), tries: 0, timer: null };
+      nd = { uin: String(uin), tok: tok, at: Date.now(), tries: 0, timer: null, gen: gen, scanned: false };
       if (!tok) { log('nd.poll skip: no-token'); return; }
       nd.timer = setInterval(function () {
         if (!nd || nd.tok !== tok) return;
+        if (nd.gen !== verifyGen) { ndStop('login-changed'); return; }
         nd.tries++;
         if (nd.tries > 96) { ndStop('timeout'); return; }
         oidbPost(nd.uin, { uint32_flag: 0, bytes_token: tok }, 10000).then(function (r) {
           if (!nd || nd.tok !== tok) return;
           if (!r.ok || !r.json) { if (nd.tries % 8 === 0) log('nd.poll transport-fail ' + (r.err || '')); return; }
           var st = r.json.uint32_guarantee_status;
-          if (nd.tries % 4 === 1 || st === 1) log('nd.poll #' + nd.tries + ' ' + ndBrief(r.json));
+          if (nd.tries === 1) log('nd.poll keys: ' + Object.keys(r.json).join(',').slice(0, 240));
+          if (nd.tries % 4 === 1 || st === 1 || st === 3) log('nd.poll #' + nd.tries + ' ' + ndBrief(r.json));
+          if (Number(st) === 3 && !nd.scanned) {
+            nd.scanned = true;
+            if (vqr && vqr.gen === verifyGen) {
+              vqr.tips = '手机上已经扫到了，请在手机上点「确认登录」';
+              try { writeJson(VQR_FILE, vqr); } catch (e) {}
+            }
+          }
           if (Number(st) === 1) {
             var succ = String(r.json.str_nt_succ_token || '');
             ndStop('confirmed');
@@ -1027,10 +1042,21 @@
       }, 2500);
     }
 
+    // 只记形态不记值：确认 str_url 是什么样子、bytes_token 有没有
+    function ndUrlShape(u) {
+      try {
+        var x = new URL(String(u));
+        var ps = [];
+        x.searchParams.forEach(function (v, k) { ps.push(k + '(' + String(v).length + ')'); });
+        return x.host + x.pathname.slice(0, 40) + ' ' + ps.join(' ').slice(0, 200);
+      } catch (e) { return 'len=' + String(u || '').length; }
+    }
+
     // 取码入口：先 flag=1 拿 str_url，编码成矩阵写进 vqr，再开轮询
     function newDeviceQr(uin) {
       var ctx = pageQrCtx();
       if (!ctx) return Promise.resolve({ ok: false, error: 'no-jump-url' });
+      var g = verifyGen;
       var u = String(ctx.uin || uin || '');
       if (!/^\d{5,12}$/.test(u)) return Promise.resolve({ ok: false, error: 'uin-required' });
       return oidbPost(u, {
@@ -1045,6 +1071,8 @@
       }).then(function (r) {
         log('nd.qr oidb ' + (r.ok ? ndBrief(r.json) : 'fail=' + (r.err || '')) +
             ' sigLen=' + ctx.sig.length + ' tokLen=' + ctx.tok.length);
+        if (r.ok && r.json && r.json.str_url) log('nd.qr url shape: ' + ndUrlShape(r.json.str_url));
+        if (g !== verifyGen) return { ok: false, state: 'none', error: 'login-context-changed' };
         if (!r.ok) return { ok: false, error: r.err || 'oidb-fail' };
         var j = r.json || {};
         if (String(j.ActionStatus) !== 'OK' || !j.str_url) {
@@ -1053,12 +1081,12 @@
         }
         var m = encodeTextQr(String(j.str_url));
         vqr = {
-          at: Date.now(), atIso: new Date().toISOString(), state: 1,
+          at: Date.now(), atIso: new Date().toISOString(), state: 1, gen: g,
           tips: '用手机QQ扫描确认这次登录', kind: 'text', size: m && m.size,
           matrix: m && m.matrix, decodeError: m ? null : 'text-to-matrix failed'
         };
         writeJson(VQR_FILE, vqr);
-        ndPoll(u, j.bytes_token, j.str_url);
+        ndPoll(u, j.bytes_token, j.str_url, g);
         var rows = m && m.matrix ? m.matrix.map(function (row) {
           return row.map(function (v) { return v ? '1' : '0'; }).join('');
         }) : null;
@@ -1120,7 +1148,7 @@
           if (req.method === 'GET' && u === '/qr') {
             refreshState();
             var expired = !qr || (Date.now() - qr.at) > qr.expireTime * 1000;
-            if (!qr) requestQr();
+            if (!qr || expired) requestQr();
             return json(res, 200, {
               ok: !!qr, expired: expired, qr: qr ? {
                 at: qr.atIso, url: qr.url, expireTime: qr.expireTime,
@@ -1134,7 +1162,7 @@
             var vinfo = null;
             if (vqr) {
               vinfo = {
-                active: (Date.now() - vqr.at) < 120000,
+                active: vqr.gen === verifyGen && (Date.now() - vqr.at) < 120000,
                 at: vqr.atIso,
                 hasQr: !!vqr.matrix,
                 state: vqr.state === undefined ? null : vqr.state,
@@ -1170,6 +1198,11 @@
                 log('passwordLogin start uin=' + uin + ' proofSig=' + (psig ? 'Y' : 'N') +
                     (psig ? '/sigLen:' + psig.length + '/rand:' + prand.length + '/sid:' + psid.length +
                       '/sidMatch:' + (lastSidHash && h8(psid) === lastSidHash ? 'Y' : 'N') : ''));
+                // 新一轮账密登录：上一轮的新设备验证码与轮询立刻作废，
+                // 否则前端会拿旧码给用户扫，手机上必定「请求失败」。
+                verifyGen++;
+                vqr = null;
+                ndStop('new-login');
                 // 不要在这里 abortPolling：新设备验证二维码挂在同一条内核登录会话上，
                 // 杀掉会话后 loginUnusualDevice 会直接失败（onQRCodeSessionFailed [7,4]）。
                 ensurePolling();
@@ -1262,7 +1295,8 @@
                   left: left
                 });
               };
-              if (vqr && Array.isArray(vqr.matrix) && (Date.now() - vqr.at) < 110000) return respond();
+              if (!(b && b.fresh) && vqr && vqr.gen === verifyGen && Array.isArray(vqr.matrix) &&
+                  (Date.now() - vqr.at) < 110000) return respond();
               // 010 带了 jumpUrl：直接用 OIDB 通道取新设备验证码（与 NapCat 同一条路），
               // 不碰内核的待验证上下文，也就不会把 0x31 的会话顶掉。
               if (lastSig && lastSig.jumpUrl) {
