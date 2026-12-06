@@ -1,6 +1,6 @@
 # NeroNet Linux 容器镜像（网页登录辅助）
 
-[NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游二次发行镜像**，上游版本 **2.1.2**，本镜像版本 **2.1.2.1**。
+[NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游二次发行镜像**，上游版本 **2.2.0**，本镜像版本 **2.2.0**。
 
 本镜像只补一件事：**把 QQ 登录从「必须在容器里点图形界面」搬到浏览器**，不用装 VNC 客户端，
 手机扫码或填账号密码即可把 QQ 登进容器。
@@ -12,17 +12,18 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 | 项 | 内容 |
 | --- | --- |
 | 上游项目 | <https://github.com/RinkaSK/NeroNet> |
-| 上游版本 | 2.1.2（[Release](https://github.com/RinkaSK/NeroNet/releases/tag/v2.1.2)） |
-| 本镜像版本 | **2.1.2.1**（2.1.2 的二次更新，非官方版本） |
-| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.1.2.1`（`:latest` 指向同一版本） |
+| 上游版本 | 2.2.0（[Release](https://github.com/RinkaSK/NeroNet/releases/tag/v2.2.0)） |
+| 本镜像版本 | **2.2.0**（在 2.2.0 之上添加网页登录，非官方版本） |
+| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.2.0`（`:latest` 指向同一版本） |
 | 支持平台 | `linux/amd64` |
 | 许可证 | PolyForm Noncommercial License 1.0.0，**仅限非商业用途**，详见下文「许可与合规」 |
 
-## 本次更新内容（2.1.2 → 2.1.2.1）
+## 本次更新内容（2.1.2.1 → 2.2.0）
 
-- **新增网页登录**：手机 QQ 扫码、账号密码、本机记录一键登录，三条路都在页面上完成，不再依赖 VNC。
-- **新设备验证**：账密登录遇到新设备验证时，页面直接弹出验证二维码，手机确认后完成登录。
-- **失败重试与提示**：读取账号信息失败会自动重试；错误提示全部改为中文说明，不再出现英文错误码。
+- **上游升级到 2.2.0**：管理界面在 QQ 接入之前就能启动，安全更新数个高危问题，OneBot 新增群待办、
+  群设置、批量移出成员、删除好友、QQ 空间评论、临时会话、跨设备文件传输等动作。
+- **网页登录保持不变**：手机 QQ 扫码、账号密码、本机记录一键登录仍在浏览器里完成，不依赖 VNC；
+  新设备验证同样在页面上弹出二维码确认。
 - **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成。
   初始密码写在 `/data/webui-initial-password.txt`，登录进入聊天界面后可在右上角「设置」里查看、修改；改过密码后该文件自动删除。
   首次生成时密码会打印一次到容器日志，之后不再输出。
@@ -45,7 +46,7 @@ docker run -d --name neronet \
   -e QQ_WEB_PASSWORD='自己设一个访问密码' \
   -v neronet-data:/data \
   -v neronet-qq:/opt/QQ \
-  ghcr.io/yukangxi/neronet-linux-container:2.1.2.1
+  ghcr.io/yukangxi/neronet-linux-container:2.2.0
 ```
 
 1. 打开 `http://<宿主机IP>:8080/`，输入访问密码，用手机 QQ 扫码或账号密码登录；
@@ -108,20 +109,20 @@ server {
 基础镜像含 QQ 客户端，**许可不允许再分发**，所以本仓库不提供基础镜像，只提供叠加层。构建步骤：
 
 ```bash
-# 1. 取上游 2.1.2 的 Docker 构建文件（https://github.com/RinkaSK/NeroNet/releases/tag/v2.1.2）
-#    解压 NeroNet-2.1.2-docker.zip 后按其中的说明构建出基础镜像
-docker build -t neronet:2.1.2 ./NeroNet-2.1.2-docker
+# 1. 取上游 2.2.0 的 Docker 构建文件（https://github.com/RinkaSK/NeroNet/releases/tag/v2.2.0）
+#    解压 NeroNet-2.2.0-docker.zip 后按其中的说明构建出基础镜像
+docker build -t neronet:2.2.0 ./NeroNet-2.2.0-docker
 
 # 2. 用本仓库的叠加层构建
 git clone https://github.com/yukangxi/neronet-linux-container.git
 cd neronet-linux-container
-docker build --build-arg BASE_IMAGE=neronet:2.1.2 -t neronet:2.1.2.1 .
+docker build --build-arg BASE_IMAGE=neronet:2.2.0 -t neronet:2.2.0 .
 ```
 
 或直接用脚本：
 
 ```bash
-BASE_IMAGE=neronet:2.1.2 ./scripts/build.sh
+BASE_IMAGE=neronet:2.2.0 ./scripts/build.sh
 ```
 
 ## 目录结构
@@ -160,4 +161,4 @@ BASE_IMAGE=neronet:2.1.2 ./scripts/build.sh
 - 仅构建了 `linux/amd64`；ARM64 需自行用上游 ARM64 基础镜像构建。
 - 只覆盖登录环节：协议端配置、OneBot 接入、与 AstrBot 等客户端对接仍在上游控制台（5099）完成，本镜像未做任何简化或替代。
 - 容器内 OneBot 默认监听容器内网卡，未登录前网页会提示「暂时连不上 QQ」，登录成功后自动恢复。
-- 上游 2.1.2 之后的行为变化不会自动跟随，升级需重新基于新版基础镜像构建。
+- 上游版本更新后需要重新基于新版基础镜像构建，本镜像不会自动跟随。

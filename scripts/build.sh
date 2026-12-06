@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 构建 NeroNet 2.1.2.1（上游 2.1.2 + 网页登录/聊天）
-# 前置：已按上游 NeroNet-2.1.2-docker.zip 构建出基础镜像（含 QQ，许可不允许再分发）
+# 构建 NeroNet 2.2.0（上游 2.2.0 + 网页登录/聊天）
+# 前置：已按上游 NeroNet-2.2.0-docker.zip 构建出基础镜像（含 QQ，许可不允许再分发）
 set -euo pipefail
 
-BASE_IMAGE="${BASE_IMAGE:-neronet:2.1.2}"
-IMAGE="${IMAGE:-neronet:2.1.2.1}"
+BASE_IMAGE="${BASE_IMAGE:-neronet:2.2.0}"
+IMAGE="${IMAGE:-neronet:2.2.0}"
 cd "$(dirname "$0")/.."
 
 echo "[1/2] 检查基础镜像 $BASE_IMAGE"

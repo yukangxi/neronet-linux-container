@@ -1,10 +1,10 @@
 # NeroNet Linux 容器镜像（带网页扫码 / 账密登录）
-# 上游：https://github.com/RinkaSK/NeroNet  v2.1.2 ；本镜像版本 2.1.2.1
+# 上游：https://github.com/RinkaSK/NeroNet  v2.2.0 ；本镜像版本 2.2.0
 # 许可：PolyForm Noncommercial License 1.0.0（仅限非商业用途）
 # Required Notice: Copyright 2026 NeroNet 项目组
 services:
   neronet:
-    image: ghcr.io/yukangxi/neronet-linux-container:2.1.2.1
+    image: ghcr.io/yukangxi/neronet-linux-container:2.2.0
     container_name: neronet
     restart: always
     shm_size: 1gb

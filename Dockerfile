@@ -1,29 +1,29 @@
 # ============================================================
-# NeroNet 2.1.2.1 —— 在 NeroNet 2.1.2 之上增加「网页扫码 / 账密登录」的二次发行镜像
+# NeroNet 2.2.0 —— 在 NeroNet 2.2.0 之上增加「网页扫码 / 账密登录」的二次发行镜像
 #
 # 上游项目：https://github.com/RinkaSK/NeroNet  （PolyForm Noncommercial License 1.0.0）
 # Required Notice: Copyright 2026 NeroNet 项目组
 #
 # 基础镜像不随本仓库分发（其中含 QQ 客户端，许可不允许再分发）。
-# 请先按上游说明用 NeroNet-2.1.2-docker.zip 构建出 NeroNet 2.1.2 镜像，
+# 请先按上游说明用 NeroNet-2.2.0-docker.zip 构建出 NeroNet 2.2.0 镜像，
 # 再以它的标签作为 BASE_IMAGE 构建本镜像：
 #
-#   docker build -t neronet:2.1.2 ./NeroNet-2.1.2-docker
-#   docker build --build-arg BASE_IMAGE=neronet:2.1.2 -t neronet:2.1.2.1 .
+#   docker build -t neronet:2.2.0 ./NeroNet-2.2.0-docker
+#   docker build --build-arg BASE_IMAGE=neronet:2.2.0 -t neronet:2.2.0 .
 #
-# 只想用不构建：ghcr.io/yukangxi/neronet-linux-container:2.1.2.1
+# 只想用不构建：ghcr.io/yukangxi/neronet-linux-container:2.2.0
 # ============================================================
-ARG BASE_IMAGE=neronet:2.1.2
+ARG BASE_IMAGE=neronet:2.2.0
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="NeroNet Linux (with web UI)"
-LABEL org.opencontainers.image.version="2.1.2.1"
+LABEL org.opencontainers.image.version="2.2.0"
 LABEL org.opencontainers.image.source="https://github.com/yukangxi/neronet-linux-container"
 LABEL org.opencontainers.image.upstream="https://github.com/RinkaSK/NeroNet"
 LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
-LABEL org.opencontainers.image.description="NeroNet 2.1.2 + 网页扫码/账密登录。Required Notice: Copyright 2026 NeroNet 项目组"
+LABEL org.opencontainers.image.description="NeroNet 2.2.0 + 网页扫码/账密登录。Required Notice: Copyright 2026 NeroNet 项目组"
 
-ENV NERONET_LOCAL_BUILD=2.1.2.1 \
+ENV NERONET_LOCAL_BUILD=2.2.0 \
     QQ_WEB_PORT=8080 \
     QQ_WEB_ROOT=/opt/neronet-web \
     QQ_DATA=/data

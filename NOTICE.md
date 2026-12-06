@@ -4,8 +4,8 @@ NeroNet Linux 容器镜像（二次发行版）
 本仓库是 NeroNet 的下游修改版本，按上游许可 PolyForm Noncommercial License 1.0.0 提供。
 
 上游项目：https://github.com/RinkaSK/NeroNet
-上游版本：2.1.2
-本镜像版本：2.1.2.1
+上游版本：2.2.0
+本镜像版本：2.2.0
 Required Notice: Copyright 2026 NeroNet 项目组
 
 许可证全文见本目录 LICENSE（英文原文，效力优先），中文参考译文见 LICENSE.zh-CN.md。
