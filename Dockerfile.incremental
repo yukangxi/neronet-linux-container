@@ -1,0 +1,17 @@
+# ============================================================
+# 增量层：只替换网页目录，不重建基础层
+#
+# 用于在已经构建好的 neronet:2.2.0（含 QQ 客户端与登录钩子）之上，
+# 叠加 /opt/neronet-web 的网页改动（如「QQ 连接方式」设置）。
+# 不重新安装 QQ、不重跑基础步骤，除网页目录外镜像内容不变。
+#
+#   docker build -f Dockerfile.incremental -t neronet:ob-build .
+#   docker tag neronet:ob-build neronet:2.2.0
+# ============================================================
+ARG BASE_IMAGE=neronet:2.2.0
+FROM ${BASE_IMAGE}
+
+USER root
+COPY webui/ /opt/neronet-web/
+RUN chmod -R a+rX /opt/neronet-web
+USER neronet
