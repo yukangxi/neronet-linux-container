@@ -33,6 +33,10 @@
     --glow1:rgba(64,158,255,.42); --glow2:rgba(126,92,255,.34); --glow3:rgba(0,196,180,.26);
     --blur:blur(18px) saturate(160%);
     --shadow:0 10px 30px rgba(0,0,0,.35);
+    --qr-bg:#17191c; --qr-ink:#f2f6fc;
+    /* 深色码面取登录卡玻璃层压出来的实际色，贴住背景，不做成纯黑方块；
+       框的描边只定义这一份，两个主题完全共用，不按主题另配 */
+    --qr-ring:rgba(140,140,140,.26);
   }
   html[data-theme="dark"] { color-scheme: dark; }
   html[data-theme="light"], html.theme-light {
@@ -45,12 +49,16 @@
     --glass-brd:rgba(15,23,42,.07);
     --glow1:rgba(51,126,204,.26); --glow2:rgba(126,92,255,.2); --glow3:rgba(0,180,166,.18);
     --shadow:0 10px 26px rgba(15,23,42,.10);
+    --qr-bg:#ffffff; --qr-ink:#0f1216;
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     :root { --glass:rgba(29,30,31,.96); --glass-2:rgba(38,39,39,.96); }
     html[data-theme="light"], html.theme-light { --glass:rgba(255,255,255,.96); --glass-2:rgba(240,242,245,.96); }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* 组件自己的 display 会盖掉浏览器默认的 [hidden]，这里显式兜底：
+     设置面板里那些「按条件显示」的行/按钮全靠 hidden 控制 */
+  [hidden] { display: none !important; }
   html { background:var(--bg2); }
   html, body {
     margin:0; height:100%; color:var(--text);
@@ -118,8 +126,10 @@
     transition: background .2s ease, box-shadow .2s ease;
   }
   header .dot.on { background:var(--ok); box-shadow:0 0 0 4px rgba(62,207,142,.16); }
-  header .title { font-weight:600; font-size:16px; letter-spacing:.2px; }
-  header .sub { color:var(--dim); font-size:12px; margin-top:1px; }
+  header .title { font-weight:600; font-size:16px; letter-spacing:.2px;
+    max-width:52vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  header .sub { color:var(--dim); font-size:12px; margin-top:1px;
+    max-width:52vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   header .actions { margin-left:auto; display:flex; gap:8px; }
   header .actions button { padding:0 14px; font-size:13px; }
   header .actions .icon-btn { padding:0; }
@@ -135,13 +145,19 @@
   .tabbar { display:flex; gap:8px; padding:0 14px 6px; }
   .tabbar button { flex:1; font-size:13px; }
   .tabbar button.on { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
-  .item { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .item { position:relative; display:flex; align-items:center; gap:12px; padding:12px 16px;
+    border-bottom:1px solid var(--line); cursor:pointer; }
   .item:active { background:var(--panel2); }
-  @media (hover:hover) { .item:hover { background:var(--glass-2); } }
+  @media (hover:hover) {
+    .item:hover { background:var(--glass-2); }
+    /* 悬停时左侧一条细高亮，明确「当前指向哪一行」 */
+    .item:hover::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px;
+      border-radius:0 3px 3px 0; background:var(--accent); }
+  }
   .avatar {
     flex:0 0 auto; width:38px; height:38px; border-radius:calc(var(--radius-sm) + 1px);
-    background:var(--panel2); color:var(--dim); display:grid; place-items:center;
-    font-size:14px; overflow:hidden;
+    background:linear-gradient(180deg, var(--panel2), var(--panel)); color:var(--dim);
+    display:grid; place-items:center; font-size:14px; font-weight:600; letter-spacing:.5px; overflow:hidden;
   }
   .avatar img { width:100%; height:100%; object-fit:cover; }
   .meta { min-width:0; flex:1 1 auto; }
@@ -165,6 +181,13 @@
   .msg .who { display:block; color:var(--accent); font-size:11px; margin-bottom:2px; }
   .msg.me .who { color:rgba(255,255,255,.8); }
   .hint { color:var(--dim); font-size:13px; text-align:center; padding:16px; line-height:1.8; }
+  /* 统一的「正在读取」状态：一行文案 + 小转圈，三种登录方式与列表共用 */
+  .hint.loading { display:flex; align-items:center; justify-content:center; gap:9px; }
+  .hint.loading::before {
+    content:""; flex:0 0 auto; width:14px; height:14px; border-radius:50%;
+    border:2px solid var(--line); border-top-color:var(--accent);
+    animation:spin .8s linear infinite;
+  }
 
   /* ---------- 登录 ---------- */
   #loginView {
@@ -192,33 +215,75 @@
   .lpage .lead { font-size:14px; color:var(--text); text-align:center; margin:0 0 4px; font-weight:600; }
   .lpage .desc { font-size:12.5px; color:var(--dim); text-align:center; margin:0 0 16px; line-height:1.75; }
 
-  /* 二维码：只有码本身是白色绘制区，其余与页面背景融合 */
+  /* 二维码：两个主题的框是同一个框——同一个圆角、同一圈中性描边、同一份 padding，
+     框不填色、无投影、无高光，两个主题画出来的框像素完全一致；
+     唯一的差别在框内那张码面：浅色白底深点，深色黑底浅点。 */
   .qrCard {
-    width:min(100%, 246px, 52vh); aspect-ratio:1;
-    background:transparent; border:0; box-shadow:none; padding:0;
+    width:min(100%, 288px, 54vh); aspect-ratio:1;
+    background:transparent; border:0; border-radius:18px; padding:16px;
+    box-shadow: inset 0 0 0 1px var(--qr-ring);
     display:grid; place-items:center;
   }
-  #qr, #vQr { display:none; width:100%; height:100%; background:#fff; overflow:hidden; }
-  #qr.on, #vQr.on { display:grid; }
-  #qr i, #vQr i { display:block; }
-  #qrImg { display:none; width:100%; height:100%; object-fit:contain; background:#fff; -webkit-touch-callout:default; }
-  #qrImg.on { display:block; }
-  .qrCard .ph { color:var(--dim); font-size:13.5px; text-align:center; padding:0 24px; line-height:1.9; white-space:pre-line; }
+  /* 码面是整数像素宽，交给 margin:auto 居中，避免奇偶差 0.5px 的边缘不齐 */
+  #qr, #vQr { display:none; width:auto; height:auto; margin:auto; background:transparent;
+    overflow:visible; place-items:center; justify-content:center; align-content:center; }
+  #qr.on, #vQr.on { display:grid; background:var(--qr-bg); border-radius:6px; }
+  #qr i, #vQr i { display:block; border-radius:0; }
+  /* 位图版按卡片内容区大小绘制，显示时不再缩放 */
+  #qrImg, #vQrImg { display:none; background:transparent; -webkit-touch-callout:default; image-rendering:pixelated; }
+  #qrImg.on, #vQrImg.on { display:block; border-radius:6px; }
+  .qrCard .ph { color:var(--dim); font-size:13px; text-align:center; padding:0 18px; line-height:1.9; white-space:pre-line; }
   .qrCard:not(.blank) .ph { display:none; }
 
   .bar { margin-top:18px; display:flex; gap:10px; width:100%; justify-content:center; }
   .bar button { flex:1 1 0; max-width:190px; }
-  .state { color:var(--dim); font-size:12.5px; margin-top:12px; text-align:center; min-height:18px; line-height:1.7; }
+  .state { color:var(--dim); font-size:12.5px; margin-top:12px; text-align:center;
+    min-height:18px; line-height:1.7; transition:color .16s ease; }
   .state.err { color:var(--err); }
   .state.ok { color:var(--ok); }
   .state.warn { color:var(--warn); }
   .tip { color:var(--dim); font-size:12px; margin-top:14px; text-align:center; line-height:1.8; max-width:340px; }
 
-  .fields { width:100%; display:flex; flex-direction:column; gap:12px; }
-  .fld { display:flex; flex-direction:column; gap:6px; }
-  .fld span { font-size:12px; color:var(--dim); }
-  .fld input { min-height:var(--ctrl); padding:0 12px; width:100%; }
-  .fields button { width:100%; }
+  .fields { width:100%; display:flex; flex-direction:column; gap:14px; }
+  .fld { display:flex; flex-direction:column; gap:7px; }
+  /* 只给字段标题上小字号。.pwdwrap 也是 span，若一起降到 12px，
+     里面 input 的 font:inherit 会跟着变小，和「QQ 号」框明显不一致 */
+  .fld > span:not(.pwdwrap) { font-size:12.5px; color:var(--dim); letter-spacing:.2px; }
+  .fld input { min-height:var(--ctrl); padding:0 12px; width:100%;
+    font-size:15px; line-height:1.4; }
+  /* 密码框 + 小眼睛：按钮绝对定位成输入框的兄弟节点，切换只改 input.type。
+     居中必须用 top/bottom + margin，不能用 transform：全局 button:active 的
+     translateY(1px) 会覆盖它，按下瞬间按钮从中间跳到下方 18px，mouseup 落空，
+     click 不触发，表现就是「点了没反应」。 */
+  .pwdwrap { position:relative; display:block; width:100%; }
+  .pwdwrap input { padding-right:44px; }
+  /* 浏览器/密码管理器自带的「显示密码」图标会和页面上的按钮叠成两个小眼睛，
+     这里把原生装饰一律隐藏，只留页面里的一个 */
+  .pwdwrap input::-ms-reveal,
+  .pwdwrap input::-ms-clear {
+    display:none !important; width:0 !important; height:0 !important; margin:0 !important;
+  }
+  .pwdwrap input::-webkit-credentials-auto-fill-button,
+  .pwdwrap input::-webkit-contacts-auto-fill-button,
+  .pwdwrap input::-webkit-textfield-decoration-container {
+    display:none !important; visibility:hidden !important; pointer-events:none !important;
+    width:0 !important; height:0 !important; margin:0 !important;
+  }
+  .eye-btn { position:absolute; top:0; bottom:0; right:4px; margin:auto 0;
+    width:36px; height:36px; min-height:0; padding:0; display:grid; place-items:center;
+    border:0; background:transparent; color:var(--dim); border-radius:8px;
+    cursor:pointer; z-index:2; }
+  .eye-btn:active:not(:disabled) { transform:none; }
+  .eye-btn:hover { color:var(--text); background:transparent; border:0; }
+  .eye-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .eye-btn svg { display:block; width:19px; height:19px; }
+  .eye-btn .i-on { display:block; }
+  .eye-btn .i-off { display:none; }
+  .pwdwrap.reveal .eye-btn .i-on { display:none; }
+  .pwdwrap.reveal .eye-btn .i-off { display:block; }
+  /* 只让提交按钮占满整行。原来写的是 .fields button，会把注入到 .pwdwrap 里的
+     小眼睛按钮也撑成整行宽，图标于是跑到密码框中间 */
+  .fields > button { width:100%; }
   .row2 { display:flex; gap:10px; width:100%; }
   .row2 button { flex:1 1 0; }
   .vTip { color:var(--dim); font-size:12.5px; line-height:1.8; text-align:center; }
@@ -234,7 +299,7 @@
     background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
   }
   .vmodalCard h2 { font-size:16px; margin:0; text-align:center; }
-  .vmodalCard .qrCard { width:min(100%, 224px); margin-top:2px; }
+  .vmodalCard .qrCard { width:min(100%, 288px); margin-top:2px; }
   .vmodalCard .bar button { font-size:12.5px; padding:0 8px; }
   .vclose { position:absolute; top:6px; right:6px; width:34px; min-height:34px; height:34px; padding:0;
     font-size:20px; line-height:1; border:0; background:transparent; color:var(--dim); }
@@ -278,28 +343,67 @@
     #loginView { padding:40px 24px; }
     #chat:not(.on) #chatHead, #chat:not(.on) footer, #chat:not(.on) #msgs { display:none; }
     #chat:not(.on) #chatEmpty { display:block; margin:auto; }
+    .item { padding:11px 18px; }
+    #convos { padding-bottom:24px; }
+  }
+  @media (min-width:1280px) {
+    #list { flex-basis:380px; max-width:380px; }
+    #search { margin:14px 18px; }
+    .tabbar { padding:0 18px 8px; }
+  }
+  /* 桌面窄窗口（如 Windows 上把浏览器拉到一半宽）：顶栏按钮只留图标，避免换行 */
+  @media (max-width:520px) {
+    header { gap:9px; }
+    header .actions button { padding:0 11px; }
+    .hero h1 { font-size:19px; }
+    .card { padding:16px 14px 18px; }
+    .setCard { width:100%; }
   }
   @media (pointer:coarse) {
     button, #search, #input, .item { min-height:46px; }
+    /* 触屏上 16px 起，聚焦时 iOS 不会自动放大整页 */
+    .fld input, .setRow input, .setRow select { font-size:16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:.001s !important; transition-duration:.001s !important; }
   }
 
   /* 设置面板 */
-  .setCard { width:min(100%, 420px); align-items:stretch; gap:14px; }
-  .setCard h2 { text-align:left; font-size:16px; }
+  .setCard { width:min(100%, 460px); align-items:stretch; gap:0; }
+  .setCard h2 { text-align:left; font-size:16px; margin-bottom:4px; }
+  /* 三段：消息连接 / 访问 / 密码。用分隔线和段标题替代原来一列到底的 10 个块 */
+  .setGroup { display:flex; flex-direction:column; gap:12px; margin-top:14px; padding-top:14px;
+    border-top:1px solid var(--line); }
+  .setGroup:first-of-type { margin-top:6px; padding-top:0; border-top:0; }
+  .setGroup > h3 { margin:0; font-size:12px; font-weight:600; letter-spacing:.8px; color:var(--dim); }
   .setRow { display:flex; flex-direction:column; gap:6px; }
   .setRow label { font-size:12.5px; color:var(--dim); }
   .setRow input { min-height:42px; padding:0 12px; border-radius:10px; border:1px solid var(--line);
-    background:var(--input-bg, var(--panel-2, #1b1c1d)); color:var(--text); font:inherit; outline:none; }
+    background:var(--panel2); color:var(--text); font:inherit; font-size:15px; outline:none; }
   .setRow select { min-height:42px; padding:0 8px; border-radius:10px; border:1px solid var(--line);
-    background:var(--input-bg, var(--panel-2, #1b1c1d)); color:var(--text); font:inherit; outline:none; }
+    background:var(--panel2); color:var(--text); font:inherit; font-size:15px; outline:none; }
   .setRow input:focus, .setRow select:focus { border-color:var(--accent); box-shadow:0 0 0 3px rgba(64,158,255,.16); }
   .setNote { font-size:12.5px; line-height:1.7; color:var(--dim); }
   .setNote code { font-size:12px; padding:1px 5px; border-radius:5px; background:rgba(127,127,127,.16); }
   .setNote a { color:var(--accent); word-break:break-all; }
   .setMsg { font-size:13px; min-height:18px; }
-  .setMsg.ok { color:#3fb950; } .setMsg.err { color:#ff7b72; }
-  .setCard .bar { display:flex; gap:8px; }
-  .setCard .bar button { flex:1; }
+  .setMsg.ok { color:var(--ok); } .setMsg.err { color:var(--err); }
+  /* 端口这种「一个值 + 一个保存」合成一行，少一行按钮 */
+  .inlineRow { display:flex; gap:8px; align-items:stretch; }
+  .inlineRow input { flex:1 1 auto; min-width:0; }
+  .inlineRow button { flex:0 0 auto; padding:0 16px; }
+  .setFoot { display:flex; gap:8px; }
+  .setFoot button { flex:1 1 0; }
+  /* 改密码默认收起，点开才出现三个输入框 */
+  .setToggle { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    width:100%; min-height:44px; padding:0 12px; font-size:13.5px; color:var(--text);
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px; }
+  .setToggle .chev { flex:0 0 auto; width:8px; height:8px; margin-right:3px;
+    border-right:2px solid var(--dim); border-bottom:2px solid var(--dim);
+    transform:rotate(45deg); transition:transform .18s ease; }
+  .setToggle[aria-expanded="true"] .chev { transform:rotate(-135deg); }
+  .setToggle[aria-expanded="true"] { border-color:var(--accent); }
+  .setBox { display:flex; flex-direction:column; gap:12px; }
 </style>
 </head>
 <body>
@@ -329,7 +433,7 @@
       <button data-tab="group" class="on" type="button">群聊</button>
       <button data-tab="friend" type="button">好友</button>
     </div>
-    <div id="convos"><div class="hint">正在读取会话…</div></div>
+    <div id="convos"><div class="hint loading">正在读取会话…</div></div>
   </div>
 
   <div id="loginView">
@@ -340,7 +444,7 @@
 
     <div class="card">
       <div class="ltabs">
-        <button type="button" data-page="qr" class="on">手机扫码</button>
+        <button type="button" data-page="qr" class="on">扫码登录</button>
         <button type="button" data-page="pwd">账号密码</button>
         <button type="button" data-page="quick">一键登录</button>
       </div>
@@ -367,7 +471,7 @@
           <label class="fld"><span>QQ 号</span>
             <input id="pwdUin" inputmode="numeric" autocomplete="username" placeholder="例如 10001"></label>
           <label class="fld"><span>密码</span>
-            <input id="pwdPass" type="password" autocomplete="current-password" placeholder="QQ 密码"></label>
+            <span class="pwdwrap"><input id="pwdPass" type="password" autocomplete="current-password" placeholder="QQ 密码"></span></label>
           <button id="pwdBtn" class="btn-primary" type="button">登录</button>
         </div>
         <div class="state" id="pwdState"></div>
@@ -376,7 +480,6 @@
           <a id="proofLink" target="_blank" rel="noopener noreferrer">在新窗口完成</a>
           <div class="row2" style="margin-top:8px">
             <button id="capStart" class="btn-primary" type="button">在这里验证</button>
-            <button id="proofCheck" type="button">我已完成</button>
           </div>
           <div class="state" id="proofState"></div>
         </div>
@@ -386,7 +489,7 @@
       <section class="lpage" id="pageQuick">
         <p class="lead">一键登录</p>
         <p class="desc">本机登录过的账号，点一下直接登录。</p>
-        <div class="fields" id="quickList"><div class="hint">正在读取本机账号…</div></div>
+        <div class="fields" id="quickList"><div class="hint loading">正在读取本机账号…</div></div>
         <div class="bar">
           <button id="quickRefresh" type="button">刷新列表</button>
         </div>
@@ -402,7 +505,7 @@
       <button id="back" type="button">返回</button>
       <div class="name" id="chatName"></div>
     </div>
-    <div id="msgs"><div class="hint">正在读取消息…</div></div>
+    <div id="msgs"><div class="hint loading">正在读取消息…</div></div>
     <footer>
       <textarea id="input" rows="1" placeholder="输入消息…"></textarea>
       <button id="send" class="btn-primary" disabled>发送</button>
@@ -417,6 +520,7 @@
     <h2 id="verifyTitle">请在手机上确认</h2>
     <div class="vTip" id="verifyTip">手机 QQ 扫码后点「确认登录」。</div>
     <div class="qrCard blank" id="vQrCard">
+      <img id="vQrImg" alt="登录二维码">
       <div id="vQr"></div>
       <div class="ph" id="vQrPh">正在生成二维码…</div>
     </div>
@@ -436,72 +540,91 @@
     <button class="vclose" id="setClose" type="button" aria-label="关闭">&times;</button>
     <h2 id="setTitle">设置</h2>
 
-    <div class="setRow">
-      <label for="obMode">QQ 消息连接方式</label>
-      <select id="obMode">
-        <option value="forward">正向连接（网页主动连 QQ）</option>
-        <option value="reverse">反向连接（QQ 连到网页）</option>
-      </select>
-      <div class="setNote" id="obState">读取中…</div>
-    </div>
-
-    <div class="setRow" id="obForwardRow">
-      <label for="obForwardUrl">QQ 侧地址</label>
-      <input id="obForwardUrl" placeholder="http://127.0.0.1:3000">
-      <label for="obForwardToken">访问令牌</label>
-      <input id="obForwardToken" type="password" placeholder="留空则自动读取" autocomplete="off">
-    </div>
-
-    <div class="setRow" id="obReverseRow" hidden>
-      <label for="obReverseAddr">监听地址</label>
-      <input id="obReverseAddr" placeholder="127.0.0.1:3002">
-      <label for="obReverseToken">访问令牌</label>
-      <input id="obReverseToken" type="password" placeholder="留空表示不校验，建议填一个" autocomplete="off">
-      <div class="setNote" id="obReverseHint"></div>
-    </div>
-
-    <div class="bar">
-      <button id="obSave" type="button">保存连接方式</button>
-    </div>
-
-    <div class="setRow">
-      <label>访问地址</label>
-      <div class="setNote" id="setAddr">读取中…</div>
-    </div>
-
-    <div class="setRow">
-      <label>初始密码</label>
-      <div class="setNote" id="setInit">读取中…</div>
-      <div class="bar" id="setInitBar" hidden>
-        <button id="setInitShow" type="button">查看初始密码</button>
+    <section class="setGroup">
+      <h3>消息连接</h3>
+      <div class="setRow">
+        <label for="obMode">连接方式</label>
+        <select id="obMode">
+          <option value="forward">正向连接（网页连 QQ）</option>
+          <option value="reverse">反向连接（QQ 连网页）</option>
+        </select>
+        <div class="setNote" id="obState">读取中…</div>
       </div>
-    </div>
 
-    <div class="setRow" id="setConsoleRow" hidden>
-      <label>控制台初始密码</label>
-      <div class="setNote" id="setConsole">首次登录时生成</div>
-      <div class="bar" id="setConsoleBar">
-        <button id="setConsoleShow" type="button">查看控制台密码</button>
+      <div class="setRow" id="obForwardRow">
+        <label for="obForwardUrl">QQ 侧地址</label>
+        <input id="obForwardUrl" placeholder="http://127.0.0.1:3000">
+        <label for="obForwardToken">访问令牌</label>
+        <span class="pwdwrap"><input id="obForwardToken" type="password" placeholder="留空则自动读取" autocomplete="off"></span>
       </div>
-    </div>
 
-    <div class="setRow">
-      <label for="oldPass">当前密码</label>
-      <input id="oldPass" type="password" autocomplete="current-password" placeholder="当前访问密码">
-    </div>
-    <div class="setRow">
-      <label for="newPass">新密码</label>
-      <input id="newPass" type="password" autocomplete="new-password" placeholder="至少 6 位">
-    </div>
-    <div class="setRow">
-      <label for="newPass2">确认新密码</label>
-      <input id="newPass2" type="password" autocomplete="new-password" placeholder="再输一次">
-    </div>
-    <div class="bar">
-      <button id="setCancel" type="button">取消</button>
-      <button id="setSave" class="btn-primary" type="button">保存</button>
-    </div>
-    <div class="setMsg" id="setMsg"></div>
+      <div class="setRow" id="obReverseRow" hidden>
+        <label for="obReverseAddr">监听地址</label>
+        <input id="obReverseAddr" placeholder="127.0.0.1:3002">
+        <label for="obReverseToken">访问令牌</label>
+        <span class="pwdwrap"><input id="obReverseToken" type="password" placeholder="留空表示不校验，建议填一个" autocomplete="off"></span>
+        <div class="setNote" id="obReverseHint"></div>
+      </div>
+
+      <div class="setFoot"><button id="obSave" type="button">保存连接方式</button></div>
+      <div class="setMsg" id="obMsg"></div>
+    </section>
+
+    <section class="setGroup">
+      <h3>访问</h3>
+      <div class="setRow">
+        <label>当前地址</label>
+        <div class="setNote" id="setAddr">读取中…</div>
+      </div>
+      <div class="setRow">
+        <label for="webPort">网页端口</label>
+        <div class="inlineRow">
+          <input id="webPort" inputmode="numeric" placeholder="1024-65535" autocomplete="off">
+          <button id="webPortSave" type="button">保存</button>
+        </div>
+        <div class="setNote" id="webPortNote">读取中…</div>
+        <div class="setMsg" id="webPortMsg"></div>
+      </div>
+    </section>
+
+    <section class="setGroup">
+      <h3>密码</h3>
+      <div class="setRow" id="setInitRow">
+        <label>初始密码</label>
+        <div class="setNote" id="setInit">读取中…</div>
+        <div class="setFoot" id="setInitBar" hidden>
+          <button id="setInitShow" type="button">查看初始密码</button>
+        </div>
+      </div>
+
+      <div class="setRow" id="setConsoleRow" hidden>
+        <label>控制台初始密码</label>
+        <div class="setNote" id="setConsole">首次登录时生成</div>
+        <div class="setFoot" id="setConsoleBar">
+          <button id="setConsoleShow" type="button">查看控制台密码</button>
+        </div>
+      </div>
+
+      <button class="setToggle" id="pwdToggle" type="button" aria-expanded="false" aria-controls="pwdBox">
+        <span>修改访问密码</span><span class="chev" aria-hidden="true"></span>
+      </button>
+      <div class="setBox" id="pwdBox" hidden>
+        <div class="setRow">
+          <label for="oldPass">当前密码</label>
+          <span class="pwdwrap"><input id="oldPass" type="password" autocomplete="current-password" placeholder="当前访问密码"></span>
+        </div>
+        <div class="setRow">
+          <label for="newPass">新密码</label>
+          <span class="pwdwrap"><input id="newPass" type="password" autocomplete="new-password" placeholder="至少 6 位"></span>
+        </div>
+        <div class="setRow">
+          <label for="newPass2">确认新密码</label>
+          <span class="pwdwrap"><input id="newPass2" type="password" autocomplete="new-password" placeholder="再输一次"></span>
+        </div>
+        <div class="setFoot"><button id="setSave" class="btn-primary" type="button">保存新密码</button></div>
+      </div>
+      <div class="setMsg" id="setMsg"></div>
+    </section>
   </div>
 </div>
 
@@ -547,6 +670,69 @@ async function qqApi(action, payload) {
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/* ---------- 密码可见性（小眼睛） ----------
+ * 按钮注入一次，之后只切 input.type 与父级 class；不重建 DOM、不依赖 focus，
+ * 所以点页面别处、浏览器自动填充、Shift+Tab、移动端键盘收起都不受影响。
+ * 注意两个坑：
+ *   1) 居中不能用 transform，全局 button:active 的 translateY 会覆盖它，
+ *      按钮按下瞬间挪走，click 就丢了；
+ *   2) touchstart 不能 preventDefault，部分浏览器会连带吞掉 click。 */
+function initEyes(scope) {
+  const root = scope || document;
+  root.querySelectorAll('.pwdwrap').forEach(wrap => {
+    const inp = wrap.querySelector('input');
+    if (!inp) return;
+    // 重复初始化或页面里残留旧按钮时先清掉，避免出现两个小眼睛
+    wrap.querySelectorAll('.eye-btn').forEach(b => b.remove());
+    if (inp.type !== 'password' && inp.type !== 'text') return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'eye-btn';
+    btn.setAttribute('aria-label', '显示密码');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.tabIndex = -1;
+    btn.innerHTML = ''
+      + '<svg class="i-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>'
+      + '<svg class="i-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.9 9.9 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3 3.6"/><path d="M6.3 7.8A17 17 0 0 0 2 12s3.6 6 10 6c1.4 0 2.6-.3 3.7-.7"/></svg>';
+    // 用属性读 type，避免某些浏览器里密码管理器把属性改回去后读不到真实状态
+    const isText = () => inp.getAttribute('type') === 'text';
+    const sync = () => {
+      const show = isText();
+      wrap.classList.toggle('reveal', show);
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+    };
+    // 按下时阻止焦点离开输入框，避免 iOS/Safari 上点按钮导致键盘收起、光标跳走
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();   // 按钮在 label 内，别让 label 再把点击转给 input
+      const show = !isText();
+      inp.setAttribute('type', show ? 'text' : 'password');
+      sync();
+      try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (_) {} }
+      try { const n = inp.value.length; inp.setSelectionRange(n, n); } catch (_) {}
+    });
+    wrap.appendChild(btn);
+    sync();
+  });
+}
+// 输入内容变化（含密码管理器自动填充）时同步眼睛图标状态；
+// change 也听一遍：部分密码管理器和「显示密码」扩展只派发 change。
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => {
+  const inp = e.target;
+  if (!inp || !inp.closest) return;
+  const wrap = inp.closest('.pwdwrap');
+  if (!wrap) return;
+  const btn = wrap.querySelector('.eye-btn');
+  if (!btn) return;
+  const show = inp.getAttribute('type') === 'text';
+  wrap.classList.toggle('reveal', show);
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+}));
+initEyes();
+
 /* ---------- 主题 ---------- */
 const root = document.documentElement;
 const themeBtn = $('#themeBtn');
@@ -564,6 +750,8 @@ function applyTheme(t, remember) {
   themeBtn.setAttribute('aria-label', '切换到' + next + '模式');
   themeBtn.title = '切换到' + next + '模式';
   if (remember) { try { localStorage.setItem('qq-theme', t); } catch {} }
+  // 已经画出来的二维码按新主题重上一遍颜色
+  try { if (window.__qrRepaint) window.__qrRepaint(); } catch {}
 }
 applyTheme(savedTheme() || (mq.matches ? 'light' : 'dark'), false);
 themeBtn.addEventListener('click', () => {
@@ -617,13 +805,23 @@ async function enterMain() {
 }
 
 /* 页面打开时判断要不要显示登录框。
-   先问一句「QQ 那边登录没有」，这个回答很快；
-   如果已经登录，再等账号信息（刚登录完的头几秒可能要 3 秒以上）。 */
+   统一走 /qq/status：一次请求、2.5 秒短超时，拿的是登录代理自己记的登录事件，
+   不会再因为转发接口慢/刚启动而把「已登录」误判成「未登录」。 */
 async function loadMe(attempts = 5) {
-  const r = await qqApi('state', {});
-  const st = (r && r.state) || {};
-  const known = !!(r && r.ok);
-  if (known && !st.loggedIn && !st.userLoggedIn) {
+  let st = null;
+  for (let i = 0; i < 3; i++) {
+    const s = await qqApi('status', {});
+    if (s && s.ok && s.qq) { st = s.qq; break; }
+    if (i < 2) await sleep(600);
+  }
+  if (!st || !st.reachable) {
+    me = null;
+    setMe('QQ 消息', '正在连接 QQ…', false);
+    showLogin(true);
+    setPwdState('暂时连不上 QQ（' + ((st && st.message) || '服务启动中') + '），稍后点「刷新」重试。', 'warn');
+    return false;
+  }
+  if (!st.ready) {
     me = null;
     setMe('QQ 消息', '未登录', false);
     showLogin(true);
@@ -645,61 +843,130 @@ async function loadMe(attempts = 5) {
 /* ---------- 二维码绘制 ----------
    服务端只给 0/1 方块表，这里画成 DOM 方块（同时产出一张 PNG 便于长按保存） */
 const qrCard = $('#qrCard'), qrGrid = $('#qr'), qrImg = $('#qrImg'), shotState = $('#shotState');
-const QUIET = 4;                       // 静区：扫码器需要四周留白
+const QUIET = 4;                       // 静区：标准 4 模块，由码面底色提供（两个主题一致）
+const QR_PAD = 16;                     // 与 .qrCard 的 padding 一致，算码面尺寸时扣掉
+                                       // 288-32=256，256/49≈5.2 → 模块固定 5px（1x/2x/3x 都是），码面 245px
 let qrRows = null;
 
-function paintImg(rows) {
+// 卡片内容区宽度：码面就按这个尺寸铺满，码面与卡片框之间只剩 padding，
+// 不会再出现「框里空一大圈、码只有一小块」的不匹配
+function qrAvail(card) {
+  const w = ((card && card.clientWidth) || 0) - QR_PAD * 2;
+  return Math.max(120, Math.floor(w));
+}
+
+// 码面配色跟随主题：浅色是「白底 + 深码点」，深色是「黑底 + 浅码点」，
+// 卡片框两个主题相同；颜色都从 CSS 变量取，主题切换后重画即可同步。
+function qrCssVar(name, fallback) {
   try {
-    const n = rows.length, total = n + QUIET * 2, cell = 8;
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  } catch (e) { return fallback; }
+}
+function qrLight() {
+  const root = document.documentElement;
+  return root.getAttribute('data-theme') === 'light' || root.classList.contains('theme-light');
+}
+function qrInk() { return qrCssVar('--qr-ink', '#0f1216'); }
+function qrBg() { return qrCssVar('--qr-bg', '#ffffff'); }
+
+// 内核给的矩阵自带静区（当前 4 个模块），再补一圈就成了「码小框大」。
+// 先把四周全空的行列裁掉，只留纯码面，再统一按标准静区画。
+function normRows(rows) {
+  if (!rows || !rows.length) return rows;
+  const blank = v => { for (let i = 0; i < v.length; i++) if (v[i] === '1') return false; return true; };
+  let t = 0, b = rows.length - 1, l = 0, r = rows[0].length - 1;
+  while (t < b && blank(rows[t])) t++;
+  while (b > t && blank(rows[b])) b--;
+  const colBlank = c => { for (let i = t; i <= b; i++) if (rows[i][c] === '1') return false; return true; };
+  while (l < r && colBlank(l)) l++;
+  while (r > l && colBlank(r)) r--;
+  const out = rows.slice(t, b + 1).map(v => v.slice(l, r + 1));
+  return out.length >= 21 ? out : rows;   // 裁过头就放弃裁剪
+}
+
+// 码面铺满卡片内容区；模块尺寸可以是小数，但每个模块的边界都对齐到设备像素，
+// 所以既能填满框内区域，边缘也不会出现忽粗忽细的毛边
+function paintImgTo(rows, card, img) {
+  try {
+    const src = normRows(rows) || rows;
+    const n = src.length, total = n + QUIET * 2;
+    const avail = qrAvail(card);
+    const dpr = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+    // 一个模块固定整数个设备像素：不出半像素毛边，模块也不会忽粗忽细
+    const cell = Math.max(1, Math.floor((avail * dpr) / total));
+    const side = cell * total;
     const cv = document.createElement('canvas');
-    cv.width = cv.height = total * cell;
+    cv.width = cv.height = side;
     const g = cv.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, cv.width, cv.height);
-    g.fillStyle = '#000';
+    // 底色跟主题走：浅色白底、深色黑底，长按保存的 PNG 也是这张
+    g.fillStyle = qrBg();
+    g.fillRect(0, 0, side, side);
+    g.fillStyle = qrInk();
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
-        if (rows[r][c] === '1') g.fillRect((c + QUIET) * cell, (r + QUIET) * cell, cell, cell);
+        if (src[r][c] !== '1') continue;
+        g.fillRect((c + QUIET) * cell, (r + QUIET) * cell, cell, cell);
       }
     }
     const url = cv.toDataURL('image/png');
     if (!url || url.length < 200) return false;
-    qrImg.src = url;
-    qrImg.classList.add('on');
+    const css = side / dpr;
+    img.src = url;
+    img.style.width = css + 'px';
+    img.style.height = css + 'px';
+    img.classList.add('on');
     return true;
   } catch (e) { return false; }
 }
+function paintImg(rows) { return paintImgTo(rows, qrCard, qrImg); }
 
-function paintGrid(rows) {
-  const n = rows.length, total = n + QUIET * 2;
-  const avail = qrCard.clientWidth || 0;
-  const cell = Math.max(4, Math.min(6, Math.floor(avail / total) || 5));
-  const px = total * cell;
-  qrGrid.style.width = px + 'px';
-  qrGrid.style.height = px + 'px';
-  qrGrid.style.gridTemplateColumns = `repeat(${total}, ${cell}px)`;
-  qrGrid.style.gridTemplateRows = `repeat(${total}, ${cell}px)`;
+// DOM 方块版（取不出位图时的退路）：用 1fr 均分，同样铺满卡片内容区
+function paintGridTo(rows, card, grid) {
+  const src = normRows(rows) || rows;
+  const n = src.length, total = n + QUIET * 2;
+  const px = qrAvail(card);
+  grid.style.width = px + 'px';
+  grid.style.height = px + 'px';
+  grid.style.gridTemplateColumns = `repeat(${total}, 1fr)`;
+  grid.style.gridTemplateRows = `repeat(${total}, 1fr)`;
   const frag = document.createDocumentFragment();
   for (let r = 0; r < total; r++) {
     for (let c = 0; c < total; c++) {
       const el = document.createElement('i');
       const mr = r - QUIET, mc = c - QUIET;
-      const dark = mr >= 0 && mc >= 0 && mr < n && mc < n && rows[mr][mc] === '1';
-      if (dark) el.style.background = '#000';
+      const dark = mr >= 0 && mc >= 0 && mr < n && mc < n && src[mr][mc] === '1';
+      if (dark) el.style.background = qrInk();
       frag.appendChild(el);
     }
   }
-  qrGrid.replaceChildren(frag);
+  grid.replaceChildren(frag);
 }
+function paintGrid(rows) { paintGridTo(rows, qrCard, qrGrid); }
 
 let qrRelayoutRaf = 0;
 function relayoutQr() {
   if (!qrRows) return;
-  if (qrImg.classList.contains('on')) return;
   cancelAnimationFrame(qrRelayoutRaf);
-  qrRelayoutRaf = requestAnimationFrame(() => { if (qrRows) paintGrid(qrRows); });
+  qrRelayoutRaf = requestAnimationFrame(() => {
+    if (!qrRows) return;
+    // 容器尺寸变了，位图版也要按新宽度重画，否则会留一圈对不齐的边
+    if (qrImg.classList.contains('on')) {
+      if (paintImg(qrRows)) {
+        qrGrid.replaceChildren();
+        qrGrid.classList.remove('on');
+        return;
+      }
+    }
+    paintGrid(qrRows);
+    qrGrid.classList.add('on');
+    qrImg.classList.remove('on');
+  });
 }
 if (window.ResizeObserver && qrCard) new ResizeObserver(relayoutQr).observe(qrCard);
+if (window.ResizeObserver && $('#vQrCard')) {
+  new ResizeObserver(() => { if (vRows) paintVerify(vRows); }).observe($('#vQrCard'));
+}
 window.addEventListener('orientationchange', relayoutQr);
 
 function paintQr(j) {
@@ -744,37 +1011,66 @@ function paintQr(j) {
 
 async function loadQr(fresh) {
   const btn = $('#refreshShot');
-  const label = btn.textContent;
-  btn.disabled = true; btn.textContent = '正在获取…';
-  shotState.className = 'state';
+  const restore = btnBusy(btn, '正在获取…');
+  setState('#shotState', '', '');
   try {
     for (let i = 0; i < 21; i++) {
       const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' : '?t=') + Date.now(), { cache: 'no-store' });
       const j = await r.json();
-      if (paintQr(j)) { qrLoaded = true; return; }
+      if (paintQr(j)) {
+        qrLoaded = true;
+        qrBase = shotState.textContent;
+        startQrWait(j.left);
+        return;
+      }
       // 内核刚启动时接入 QQ 要十几秒，服务端先回「在申请」，这里小步重试
       if (!j || (j.state !== 'pending' && j.state !== 'none') || i === 20) { qrLoaded = true; return; }
       $('#qrPh').textContent = '正在申请二维码\n请稍等';
-      shotState.textContent = j.message || '正在向 QQ 申请二维码，请稍候…';
-      shotState.className = 'state';
+      setState('#shotState', j.message || '正在向 QQ 申请二维码，请稍候…');
       await sleep(1500);
       fresh = false;
     }
   } catch (e) {
-    shotState.textContent = '网络不太顺畅，请稍后重试';
-    shotState.className = 'state err';
+    setState('#shotState', '网络不太顺畅，请稍后重试', 'err');
   } finally {
-    btn.disabled = false;
-    btn.textContent = label;
+    restore();
   }
+}
+
+/* 二维码等待：剩余秒数显示 + 过期自动换码 + 扫码成功自动进入（与 NapCat 的扫码体验一致） */
+let qrWait = null, qrTick = null, qrDeadline = 0, qrBase = '', qrAutoReload = 0;
+function stopQrWait() {
+  if (qrWait) { clearInterval(qrWait); qrWait = null; }
+  if (qrTick) { clearInterval(qrTick); qrTick = null; }
+}
+function qrCountdown() {
+  const left = Math.max(0, Math.round((qrDeadline - Date.now()) / 1000));
+  if (left > 0) {
+    shotState.className = 'state ok';
+    shotState.textContent = qrBase + ' · 剩余 ' + left + ' 秒';
+    return;
+  }
+  stopQrWait();
+  shotState.className = 'state warn';
+  shotState.textContent = '二维码已过期，正在换一张…';
+  if (Date.now() - qrAutoReload > 3000) { qrAutoReload = Date.now(); loadQr(true); }
+}
+function startQrWait(seconds) {
+  stopQrWait();
+  qrDeadline = Date.now() + Math.max(15, Number(seconds) || 120) * 1000;
+  qrTick = setInterval(qrCountdown, 1000);
+  qrWait = setInterval(async () => {
+    const s = await qqApi('status', {});
+    if (s && s.ok && s.qq && s.qq.ready) { stopQrWait(); loginOk(); }
+  }, 2500);
 }
 
 function showLogin(on) {
   $('#loginView').classList.toggle('on', on);
   $('#main').classList.toggle('login', on);
   $('#list').style.display = on ? 'none' : '';
-  // 设置只在进入聊天界面后可用
-  $('#setBtn').hidden = on;
+  // 设置里包含 OneBot 连接配置：QQ 还没登录时也要能打开（账号未登录也要先配好连接）
+  $('#setBtn').hidden = false;
   if (on) {
     closeSettings();
     setPage(curPage || 'qr');
@@ -832,7 +1128,23 @@ function setPage(page) {
 }
 document.querySelectorAll('.ltabs button').forEach(b => { b.onclick = () => setPage(b.dataset.page); });
 
-function setPwdState(t, kind) { const el = $('#pwdState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+/* ---------- 三种登录方式共用的交互 ----------
+ * 状态行统一走 setState(选择器|元素, 文案, 级别)，按钮忙态统一走 btnBusy(按钮, 文案)。
+ * 扫码 / 账号密码 / 一键登录因此共用同一套措辞、同一套加载与成功/失败表达。 */
+function setState(sel, text, kind) {
+  const el = typeof sel === 'string' ? $(sel) : sel;
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'state' + (kind ? ' ' + kind : '');
+}
+function btnBusy(btn, text) {
+  if (!btn) return function () {};
+  const old = btn.textContent;
+  btn.disabled = true;
+  if (text) btn.textContent = text;
+  return function () { btn.disabled = false; btn.textContent = old; };
+}
+function setPwdState(t, kind) { setState('#pwdState', t, kind); }
 
 const NEED_VERIFY = new Set(['140022010', '140022011', '140022013']);
 const LOGIN_TEXT = {
@@ -848,18 +1160,28 @@ const LOGIN_TEXT = {
 function applyLoginState(st, sel) {
   if (!st) return;
   if (st.loggedIn) { loginOk(); return; }
-  const box = $(sel || '#pwdState');
-  if (NEED_VERIFY.has(String(st.loginCode))) { box.textContent = LOGIN_TEXT[st.loginCode]; return; }
-  if (st.loginCode) box.textContent = LOGIN_TEXT[st.loginCode] || ('登录没成功，请再试一次（' + st.loginCode + '）');
+  const box = sel || '#pwdState';
+  if (NEED_VERIFY.has(String(st.loginCode))) { setState(box, LOGIN_TEXT[st.loginCode], 'warn'); return; }
+  if (st.loginCode) setState(box, LOGIN_TEXT[st.loginCode] || ('登录没成功，请再试一次（' + st.loginCode + '）'), 'err');
 }
 
 /* ---------- 手机确认这次登录 ---------- */
 let vpoll = null;
 function stopVPoll() { if (vpoll) { clearInterval(vpoll); vpoll = null; } }
-function vStatus(t, kind) { const el = $('#verifyState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+function vStatus(t, kind) { setState('#verifyState', t, kind); }
 function verifyShow(on) {
   $('#vModal').hidden = !on;
-  document.body.style.overflow = on ? 'hidden' : '';
+  if (on) {
+    // 锁滚动时补上滚动条宽度，否则页面会横向跳一下（看起来就像「闪了一下」）
+    const sw = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.overflow = 'hidden';
+    document.body.style.paddingRight = sw > 0 ? sw + 'px' : '';
+  } else {
+    document.body.style.overflow = '';
+    document.body.style.paddingRight = '';
+  }
+  // 弹窗重新打开时按当前尺寸重画一次：关着的时候量不到宽度，画出来会偏小
+  if (on && vRows) paintVerify(vRows);
 }
 $('#vClose').onclick = () => {
   stopVPoll();
@@ -873,37 +1195,45 @@ $('#vModal').addEventListener('click', e => {
 let lastUin = '', lastMd5 = '';
 
 /* 把二维码画进弹窗 */
-function paintVerify(rows) {
-  const grid = $('#vQr'), card = $('#vQrCard'), ph = $('#vQrPh');
-  if (!rows || !rows.length) {
+let vRows = null, vPx = 0;
+function paintVerify(rows, force) {
+  const grid = $('#vQr'), card = $('#vQrCard'), ph = $('#vQrPh'), img = $('#vQrImg');
+  const has = !!(rows && rows.length);
+  const px = has ? qrAvail(card) : 0;
+  // 同一张码、同样的宽度就不用重画：避免尺寸观察者与绘制互相触发
+  if (!force && has && rows === vRows && px === vPx) return;
+  vRows = has ? rows : null;
+  vPx = px;
+  if (!has) {
     grid.replaceChildren();
     grid.classList.remove('on');
+    img.classList.remove('on');
+    img.removeAttribute('src');
     card.classList.add('blank');
     ph.textContent = '正在生成二维码…';
     return;
   }
-  const n = rows.length, total = n + QUIET * 2;
-  const avail = card.clientWidth || 0;
-  const cell = Math.max(4, Math.min(6, Math.floor(avail / total) || 5));
-  const px = total * cell;
-  grid.style.width = px + 'px';
-  grid.style.height = px + 'px';
-  grid.style.gridTemplateColumns = `repeat(${total}, ${cell}px)`;
-  grid.style.gridTemplateRows = `repeat(${total}, ${cell}px)`;
-  const frag = document.createDocumentFragment();
-  for (let r = 0; r < total; r++) {
-    for (let c = 0; c < total; c++) {
-      const el = document.createElement('i');
-      const mr = r - QUIET, mc = c - QUIET;
-      const dark = mr >= 0 && mc >= 0 && mr < n && mc < n && rows[mr][mc] === '1';
-      if (dark) el.style.background = '#000';
-      frag.appendChild(el);
-    }
+  // 弹窗里的码要拿手机扫，同样走位图：与卡片内容区一样大，模块边界平整
+  if (paintImgTo(rows, card, img)) {
+    grid.replaceChildren();
+    grid.classList.remove('on');
+    card.classList.remove('blank');
+    return;
   }
-  grid.replaceChildren(frag);
+  img.classList.remove('on');
+  img.removeAttribute('src');
+  paintGridTo(rows, card, grid);
   card.classList.remove('blank');
   grid.classList.add('on');
 }
+
+// 换主题后码点颜色要跟着变：按缓存重画，不用重新向腾讯要码
+window.__qrRepaint = () => {
+  try {
+    if (qrRows) paintQr({ state: 'ok', rows: qrRows });
+    if (vRows) paintVerify(vRows, true);
+  } catch (e) {}
+};
 
 /* 每 2 秒看一次手机那边有没有确认 */
 let vStarted = 0;
@@ -987,13 +1317,13 @@ $('#pwdBtn').onclick = async () => {
   if (!/^\d{5,12}$/.test(uin)) { setPwdState('QQ 号不正确', 'err'); return; }
   if (!pass) { setPwdState('请填写密码', 'err'); return; }
   const btn = $('#pwdBtn');
-  btn.disabled = true;
+  const restore = btnBusy(btn, '正在登录…');
   stopVPoll();
   stopProofPoll();
   verifyShow(false);
   paintVerify(null);
   proofShow('');
-  setPwdState('正在核对…');
+  setPwdState('正在向 QQ 提交登录…');
   lastUin = uin;
   lastMd5 = md5hex(pass);
   try {
@@ -1005,6 +1335,7 @@ $('#pwdBtn').onclick = async () => {
     const res = r.result || {};
     const code = res.result === undefined ? '' : String(res.result);
     const info = res.loginErrorInfo || {};
+    proofStep = Number(info.step) || 0;   // 内核给的登录步骤号，回传票据时必须一并对上
     if (code === '0') { loginOk(); return; }
     if (NEED_VERIFY.has(code)) {
       $('#pwdPass').value = '';
@@ -1015,13 +1346,17 @@ $('#pwdBtn').onclick = async () => {
     proofShow(info.proofWaterUrl || '');
     setPwdState((LOGIN_TEXT[code] || ('登录没成功，请再试一次（' + (code || '未知') + '）'))
       + (info.tipsContent ? '：' + info.tipsContent : ''), 'err');
+    // 内核手上已有这次登录的验证上下文时，直接把登录二维码要回来
+    autoProofQr(uin);
   } finally {
-    btn.disabled = false;
+    restore();
   }
 };
 
 /* 腾讯的安全验证（滑块/点选），在本页完成 */
-let capCtx = null, capSdk = null, capSession = null, autoCapSid = '';
+let capCtx = null, capSdk = null, capSession = null, proofAt = 0;
+let proofUrl = '', proofStep = 0, capBusy = false, capRetried = false, capOpen = false;
+const CAP_FRESH_MS = 15000;   // 票据最多只用 15 秒，超过就先换新的（腾讯的验证会话很短）
 function parseProof(u) {
   try {
     const x = new URL(u);
@@ -1033,25 +1368,72 @@ function parseProof(u) {
     };
   } catch (e) { return null; }
 }
-function proofStatus(t, kind) { const el = $('#proofState'); el.textContent = t; el.className = 'state' + (kind ? ' ' + kind : ''); }
+function proofStatus(t, kind) { setState('#proofState', t, kind); }
 
-function proofShow(url) {
-  const box = $('#proofBox'), a = $('#proofLink');
+function proofShow(url, opt) {
+  // keep：即使这次没带回新的验证地址，也把验证入口留在页面上
+  const keep = !!(opt && opt.keep);
+  const box = $('#proofBox'), a = $('#proofLink'), cap = $('#capStart');
   const u = String(url || '').replace(/&amp;/g, '&');
-  const ok = /^https:\/\/ti\.qq\.com\//.test(u);
-  box.hidden = !ok;
-  if (ok) a.href = u; else a.removeAttribute('href');
-  if (ok) {
+  const isUrl = /^https:\/\//i.test(u);
+  const isTi = /^https:\/\/ti\.qq\.com\//i.test(u);
+  box.hidden = !(isUrl || keep);
+  if (isUrl) a.href = u; else a.removeAttribute('href');
+  a.style.display = isUrl ? '' : 'none';
+  cap.style.display = isTi ? '' : 'none';
+  if (isUrl) {
+    proofUrl = u;
     capCtx = parseProof(u);
-    proofStatus('正在准备安全验证…');
+    proofAt = Date.now();
+    capRetried = false;
+    capOpen = false;
+    // 需要人机验证时只提示、不自动弹窗：验证码由用户本人完成，本页不做识别或代答
+    proofStatus(isTi
+      ? 'QQ 需要人机验证，点「在这里验证」在本页做完就行，不必跳新窗口，通过后会自动继续'
+      : '已拿到验证地址，做完后会自动继续', 'warn');
     startProofPoll();
-    if (capCtx && capCtx.sid && capCtx.sid !== autoCapSid) {
-      autoCapSid = capCtx.sid;
-      setTimeout(function () { if (capCtx && capCtx.sid === autoCapSid) startCap(); }, 250);
-    }
-  } else { capCtx = null; stopProofPoll(); proofStatus(''); }
+    return;
+  }
+  capCtx = null;
+  if (!keep) { stopProofPoll(); proofStatus(''); }
 }
 
+/* 腾讯那边的验证会话只活很短的时间，隔一会儿再提交必然被判「流程已失效」，
+ * 这就是「验证老是过期」的根因。点开验证之前先用同一份密码换一张最新票据
+ * （密码不重传、也不用用户重输）。silent 模式只更新上下文，不动页面元素。 */
+let proofBusy = null;
+async function doFreshProof(silent) {
+  const f = await qqApi('login', { uin: lastUin, passwordMd5: lastMd5, step: 0 });
+  const fr = (f && f.result) || {};
+  const fc = fr.result === undefined ? '' : String(fr.result);
+  if (fc === '0') { loginOk(); return 'ok'; }
+  const fi = fr.loginErrorInfo || {};
+  proofStep = Number(fi.step) || 0;
+  const u = fi.proofWaterUrl || '';
+  if (!u) return '';
+  const ctx = parseProof(u);
+  if (silent && ctx && ctx.sid) {
+    proofUrl = u;
+    capCtx = ctx;
+    proofAt = Date.now();
+    try {
+      const a = $('#proofLink');
+      a.href = u;
+      a.style.display = '';
+      $('#proofBox').hidden = false;
+    } catch (e) {}
+    startProofPoll();
+  } else {
+    proofShow(u, { keep: true });
+  }
+  return u;
+}
+function freshProof(silent) {
+  if (!lastMd5 || !lastUin) return Promise.resolve('');
+  if (proofBusy) return proofBusy;
+  proofBusy = doFreshProof(silent).catch(() => '').then(v => { proofBusy = null; return v; });
+  return proofBusy;
+}
 function loadCapSdk() {
   if (window.TencentCaptcha) return Promise.resolve(true);
   if (capSdk) return capSdk;
@@ -1067,28 +1449,46 @@ function loadCapSdk() {
 }
 
 async function startCap() {
-  if (!capCtx || !capCtx.sid) { proofStatus('没有待验证的登录，请重新输入密码登录', 'err'); return; }
-  proofStatus('正在打开安全验证…');
-  if (!(await loadCapSdk())) { proofStatus('验证框没加载出来，请点上面的链接在新窗口完成', 'err'); return; }
-  capSession = { aid: capCtx.aid, loginAppId: capCtx.loginAppId, uin: capCtx.uin, sid: capCtx.sid };
-  proofStatus('完成验证后会自动继续登录…');
+  if (capBusy) return;
+  capBusy = true;
   try {
+    if (!lastMd5 || !lastUin) { proofStatus('没有待验证的登录，请重新输入密码登录', 'err'); return; }
+    // 点开验证前先换成最新票据：只换上下文，页面不重排，所以不会闪
+    const age = proofAt ? Date.now() - proofAt : Number.MAX_SAFE_INTEGER;
+    if (age > CAP_FRESH_MS) {
+      proofStatus('正在准备最新的验证…');
+      const u = await freshProof(true);
+      if (u === 'ok') return;
+    }
+    if (!capCtx || !capCtx.sid) { proofStatus('这次登录的验证参数已失效，请重新输入密码登录', 'err'); return; }
+    if (!(await loadCapSdk())) { proofStatus('验证框没加载出来，可点上面的链接在新窗口完成', 'err'); return; }
+    capSession = { aid: capCtx.aid, loginAppId: capCtx.loginAppId, uin: capCtx.uin, sid: capCtx.sid };
+    proofStatus('完成验证后会自动继续登录…');
     const cap = new window.TencentCaptcha(capSession.aid, onCapRes, {
       type: 'full', showHeader: false, enableAged: true,
       login_appid: capSession.loginAppId, uin: capSession.uin, sid: capSession.sid
     });
+    // 验证框开着的时候，别让后台轮询/自动取码把扫码弹窗盖上来，
+    // 否则表现就是「验证框刚出现就被顶掉」
+    capOpen = true;
     cap.show();
-  } catch (e) { proofStatus('验证框打不开，请点上面的链接在新窗口完成', 'err'); }
+  } catch (e) {
+    capOpen = false;
+    proofStatus('验证框打不开，可点上面的链接在新窗口完成', 'err');
+  } finally {
+    capBusy = false;
+  }
 }
 
 async function onCapRes(res) {
+  capOpen = false;
   if (!res || res.ret !== 0 || !res.ticket) { proofStatus('还没完成，可再点「在这里验证」', 'warn'); return; }
   const cs = capSession;
   if (!lastMd5 || !lastUin || !cs || !cs.sid) { proofStatus('登录状态已失效，请重新输入密码', 'err'); return; }
   proofStatus('验证通过，正在继续登录…');
   try {
     const r = await qqApi('login', {
-      uin: lastUin, passwordMd5: lastMd5,
+      uin: lastUin, passwordMd5: lastMd5, step: proofStep || 1,
       proofWaterSig: res.ticket, proofWaterRand: res.randstr, proofWaterSid: cs.sid
     });
     if (!r || !r.ok) { proofStatus('提交失败：' + friendly(r && r.error), 'err'); return; }
@@ -1100,8 +1500,30 @@ async function onCapRes(res) {
       await startVerify(lastUin);
       return;
     }
-    proofShow((rr.loginErrorInfo || {}).proofWaterUrl || '');
-    proofStatus(LOGIN_TEXT[code] || ('验证没有通过（' + code + '），可以重试'), 'err');
+    // 会话过期（012/015）：换一张最新票据，并直接把验证框再打开一次，
+    // 不用用户再点按钮（只自动重开一次，避免反复弹）
+    const expired = (code === '140022012' || code === '140022015');
+    if (expired) {
+      proofStatus('这张票据已过期，正在换最新的验证…', 'warn');
+      const u = await freshProof(true);
+      if (u === 'ok') return;
+      if (!u) { proofStatus('验证已失效，请重新输入密码登录', 'err'); return; }
+      if (!capRetried) {
+        capRetried = true;
+        proofStatus('请再验证一次，这次用的是最新票据', 'warn');
+        await startCap();
+        return;
+      }
+      proofStatus('验证已换新，请再点「在这里验证」', 'warn');
+      return;
+    }
+    const nInfo = rr.loginErrorInfo || {};
+    proofStep = Number(nInfo.step) || proofStep;
+    const nextUrl = nInfo.proofWaterUrl || '';
+    if (nextUrl) proofShow(nextUrl, { keep: true });
+    proofStatus((LOGIN_TEXT[code] || ('验证没有通过（' + code + '）')) + '，可重试或改用扫码登录', 'err');
+    // 验证已经通过、只是内核换了种方式要确认时，自动把登录二维码要回来
+    autoProofQr(lastUin);
   } catch (e) { proofStatus('提交出错了，请重试', 'err'); }
 }
 
@@ -1134,8 +1556,17 @@ function startProofPoll() {
     if (seq !== ppollSeq) return;
     if (code === 'ok') { loginOk(); return; }
     if (code === '140022012' || code === '140022015') {
+      if (capOpen) return;    // 验证框还开着，以用户提交的结果为准
       stopProofPoll();
       proofStatus(LOGIN_TEXT[code] || '验证已失效，请重新登录', 'err');
+      return;
+    }
+    // 验证过了、内核转成「新设备确认」时直接接手出码，不用用户再点任何按钮
+    if (NEED_VERIFY.has(code)) {
+      if (capOpen) return;   // 用户正在填验证码，等他自己提交，别抢焦点
+      stopProofPoll();
+      setPwdState('需要手机确认', 'warn');
+      startVerify(lastUin || $('#pwdUin').value.trim());
       return;
     }
     proofStatus('等待验证结果，还剩 ' + left + ' 秒');
@@ -1144,21 +1575,82 @@ function startProofPoll() {
   tick();
 }
 
-$('#proofCheck').onclick = async () => {
-  proofStatus('正在检查…');
-  const code = await proofProbe();
-  if (code === 'ok') return loginOk();
-  if (code === '140022012' || code === '140022015') {
-    stopProofPoll();
-    proofStatus(LOGIN_TEXT[code] || '验证已失效，请重新登录', 'err');
-    return;
+/* 人机验证完成后留在浏览器里的那条地址：交给后端带上其中的验证参数，
+ * 向腾讯换一张「设备验证二维码」，前端接着弹扫码确认窗口。 */
+function linkErr(j) {
+  const e = String((j && j.error) || '').slice(0, 80);
+  const map = {
+    'link-invalid': '链接要以 https:// 开头，请把地址栏里的完整地址复制过来',
+    'link-no-sig': '这条链接里没有验证参数，请确认复制的是验证完成后的那条地址',
+    'link-no-qr': '这条链接里没有可用的扫码信息，请复制验证完成后最终停留的那条地址',
+    'link-fetch-net': '没能读到这条链接的内容，请确认地址完整后重试',
+    'link-fetch-host-blocked': '链接跳到了腾讯以外的域名，为安全起见已停止取码',
+    'link-fetch-timeout': '读取这条链接超时，请稍后重试或重新登录一次',
+    'qr-encode-failed': '二维码生成失败，请重试',
+    'uin-invalid': '请先在「账号密码」里填好 QQ 号',
+    'no-jump-url': '这次登录的验证参数已过期，请重新输入密码登录',
+    'no-sig': '这次登录的验证参数已过期，请重新输入密码登录',
+    'no-o3-service': '登录内核还没准备好，请等几秒再试',
+    'method-unsupported': '这种方式内核暂不支持，请选「手机QQ扫码验证」',
+    'method-list-failed': '这次没能读到验证方式，稍后会自动再试',
+    'o3-timeout': '腾讯那边没有响应，请稍后重试',
+    'o3-failed': '取码请求被腾讯拒绝了，请重新登录后再试',
+    'o3-call-failed': '内核桥调用失败，请重启登录服务后再试',
+    'login-context-changed': '登录状态变了，请重新输入密码登录',
+    'oidb-timeout': '腾讯那边没有响应，请稍后重试',
+    'no-str-url': '腾讯没有给出二维码，请重新登录后再试'
+  };
+  if (map[e]) return map[e];
+  const rc = j && (j.retCode !== undefined ? j.retCode : j.code);
+  return '没取到二维码' + (rc !== undefined && rc !== null && rc !== '' ? '（错误码 ' + rc + '）' : '')
+    + (e ? '：' + e : '') + '，可稍后重试或改用扫码登录';
+}
+
+/* 腾讯的「验证方式选择页」原本只在 QQ 客户端里能点：这一步由内核代发同一条请求，
+ * 自动挑「手机QQ扫码验证」并直接换码，前端不出现方式按钮、也不要求粘贴地址。 */
+let proofAutoBusy = false;
+async function autoProofQr(uin) {
+  const u = String(uin || '');
+  if (proofAutoBusy || capOpen || !/^\d{5,12}$/.test(u)) return false;
+  proofAutoBusy = true;
+  try {
+    proofStatus('正在自动获取登录二维码…');
+    const m = await qqApi('verify_methods', { uin: u });
+    const list = (m && m.ok && Array.isArray(m.methods)) ? m.methods : [];
+    const pick = list.find(x => x && (x.id === 10 || x.id === 11));
+    if (!pick) return autoHint(m);
+    const j = await qqApi('verify_page_qr', { uin: u, method: pick.id });
+    if (j && j.ok && Array.isArray(j.rows) && j.rows.length) {
+      stopProofPoll();
+      verifyShow(true);
+      paintVerify(j.rows);
+      setPwdState('需要手机确认', 'warn');
+      vStatus('用手机 QQ 扫码后点「确认登录」', 'ok');
+      startVPoll();
+      return true;
+    }
+    proofStatus(linkErr(j), 'err');
+    return false;
+  } catch (e) {
+    return false;
+  } finally {
+    proofAutoBusy = false;
   }
-  proofStatus('还没有结果，会继续自动检查', 'warn');
-  if (!ppoll) startProofPoll();
-};
+}
+// 拿不到码时只给一句可操作的提示，不把内部错误名甩给用户
+function autoHint(m) {
+  const e = String((m && m.error) || '');
+  if (e === 'no-jump-url' || e === 'no-sig') {
+    proofStatus('这次登录的验证参数已失效，请重新输入密码登录', 'err');
+    return false;
+  }
+  proofStatus('还没拿到登录二维码，稍等片刻会自动再试一次', 'warn');
+  return false;
+}
 
 /* 登录成功：直接进主界面 */
 function loginOk() {
+  stopQrWait();
   stopVPoll();
   stopProofPoll();
   lastMd5 = '';
@@ -1172,7 +1664,7 @@ async function loadQuick(force) {
   if (quickLoaded && !force) return;
   quickLoaded = true;
   const box = $('#quickList');
-  box.innerHTML = '<div class="hint">正在读取本机账号…</div>';
+  box.innerHTML = '<div class="hint loading">正在读取本机账号…</div>';
   const r = await qqApi('quick_list', {});
   const list = (r && r.ok && Array.isArray(r.list)) ? r.list : [];
   box.replaceChildren();
@@ -1201,19 +1693,24 @@ async function loadQuick(force) {
 $('#quickRefresh').onclick = () => { quickLoaded = false; loadQuick(true); };
 
 async function quickLogin(uin, btn) {
-  btn.disabled = true;
-  const el = $('#quickState');
-  el.className = 'state';
-  el.textContent = '正在登录 ' + uin + '…';
+  const restore = btnBusy(btn, '登录中…');
+  setState('#quickState', '正在用本机记录登录 ' + uin + '…');
   try {
     const r = await qqApi('quick_login', { uin });
-    if (!r || !r.ok) { el.textContent = '登录失败：' + friendly(r && r.error); el.className = 'state err'; return; }
+    if (!r || !r.ok) { setState('#quickState', '登录失败：' + friendly(r && r.error), 'err'); return; }
+    setState('#quickState', '已提交，正在等 QQ 返回结果…');
+    // 与扫码共用同一个「登录是否完成」的判断来源，最多等 20 秒
+    for (let i = 0; i < 8; i++) {
+      const s = await qqApi('status', {});
+      if (s && s.ok && s.qq && s.qq.ready) { loginOk(); return; }
+      await sleep(2500);
+    }
     const st = (await qqApi('state', {})).state || {};
     if (st.loggedIn) { loginOk(); return; }
-    applyLoginState(st, '#quickState');
-    if (!st.loginCode) el.textContent = '已提交，等待结果…';
+    if (st.loginCode) { applyLoginState(st, '#quickState'); return; }
+    setState('#quickState', '还没有结果，可稍后重试，或改用手机扫码登录', 'warn');
   } finally {
-    btn.disabled = false;
+    restore();
   }
 }
 
@@ -1256,7 +1753,7 @@ function renderList() {
 }
 
 async function loadConvos() {
-  $('#convos').innerHTML = '<div class="hint">正在读取会话…</div>';
+  $('#convos').innerHTML = '<div class="hint loading">正在读取会话…</div>';
   const [g, f] = await Promise.all([api('get_group_list'), api('get_friend_list')]);
   groups = Array.isArray(g.data) ? g.data : [];
   friends = Array.isArray(f.data) ? f.data : [];
@@ -1322,7 +1819,7 @@ function openChat(type, id, name) {
   $('#chatName').textContent = name;
   $('#list').classList.add('off');
   $('#chat').classList.add('on');
-  $('#msgs').innerHTML = '<div class="hint">正在读取消息…</div>';
+  $('#msgs').innerHTML = '<div class="hint loading">正在读取消息…</div>';
   $('#input').value = '';
   $('#send').disabled = false;
   loadHistory();
@@ -1384,15 +1881,32 @@ function setSay(text, kind) {
   el.textContent = text || '';
   el.className = 'setMsg' + (kind ? ' ' + kind : '');
 }
+/* 「消息连接」段自己的提示行，避免和改密码的提示混在一起、也避免提示被收起后看不见 */
+function setObSay(text, kind) {
+  const el = $('#obMsg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'setMsg' + (kind ? ' ' + kind : '');
+}
+/* 改密码默认收起，点标题才展开 */
+function setPwdBox(open) {
+  $('#pwdBox').hidden = !open;
+  $('#pwdToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 
 async function openSettings() {
   $('#setModal').hidden = false;
   setSay('');
+  setObSay('');
+  setPwdBox(false);
   $('#oldPass').value = ''; $('#newPass').value = ''; $('#newPass2').value = '';
   const here = (location.origin + location.pathname).replace(/\/+$/, '/');
   $('#setAddr').textContent = here;
   $('#setInit').textContent = '读取中…';
+  $('#setInitRow').hidden = false;
   $('#setInitBar').hidden = true;
+  $('#webPortMsg').textContent = ''; $('#webPortMsg').className = 'setMsg';
+  loadPort();
   loadOnebot();
   const info = await qqApi('info', {});
   if (info && info.ok) {
@@ -1401,6 +1915,8 @@ async function openSettings() {
       $('#setInit').innerHTML = '文件：<code>' + esc(ip.file || '') + '</code><br>改过密码后自动删除';
       $('#setInitBar').hidden = false;
     } else {
+      /* 没有初始密码文件时整行收起，少一行干扰 */
+      $('#setInitRow').hidden = true;
       $('#setInit').textContent = ip.changed ? '已改过密码，初始密码文件已删除' : '暂无初始密码文件';
     }
     const con = info.consolePassword || {};
@@ -1477,7 +1993,7 @@ async function saveOnebot() {
   if (mode === 'reverse') {
     const addr = $('#obReverseAddr').value.trim();
     const i = addr.lastIndexOf(':');
-    if (i <= 0) return setSay('监听地址写成 IP:端口，例如 127.0.0.1:3002', 'err');
+    if (i <= 0) return setObSay('监听地址写成 IP:端口，例如 127.0.0.1:3002', 'err');
     body.reverseHost = addr.slice(0, i);
     body.reversePort = Number(addr.slice(i + 1));
     const rt = $('#obReverseToken').value;
@@ -1485,7 +2001,7 @@ async function saveOnebot() {
   }
   const btn = $('#obSave');
   btn.disabled = true;
-  setSay('正在保存连接方式…');
+  setObSay('正在保存连接方式…');
   const r = await qqApi('onebot', body);
   btn.disabled = false;
   if (r && r.ok) {
@@ -1496,9 +2012,42 @@ async function saveOnebot() {
     $('#obReverseToken').value = '';
     applyObMode();
     $('#obState').textContent = obStateText(r);
-    setSay('连接方式已保存，立即生效', 'ok');
+    setObSay('连接方式已保存，立即生效', 'ok');
   } else {
-    setSay((r && r.error) || '保存失败，请重试', 'err');
+    setObSay((r && r.error) || '保存失败，请重试', 'err');
+  }
+}
+
+/* ---------- 设置：网页端口（容器内监听端口） ---------- */
+async function loadPort() {
+  const r = await qqApi('port', {});
+  if (!r || !r.ok) { $('#webPortNote').textContent = '读取失败'; return; }
+  $('#webPort').value = String(r.port || '');
+  $('#webPortNote').innerHTML = '当前容器内监听 <code>' + esc(String(r.port || '')) + '</code>。'
+    + '改完需要把 docker 的 <code>-p 宿主端口:' + esc(String(r.port || '')) + '</code> 对齐（改端口本身不会改端口映射）。';
+}
+
+async function savePort() {
+  const v = Number($('#webPort').value.trim());
+  const msg = $('#webPortMsg');
+  msg.className = 'setMsg';
+  if (!Number.isInteger(v)) { msg.textContent = '端口要填数字'; msg.className = 'setMsg err'; return; }
+  if (v < 1024 || v > 65535) { msg.textContent = '范围是 1024-65535'; msg.className = 'setMsg err'; return; }
+  const btn = $('#webPortSave');
+  btn.disabled = true;
+  msg.textContent = '正在切换…';
+  const r = await qqApi('port', { port: v });
+  btn.disabled = false;
+  if (r && r.ok) {
+    msg.textContent = r.unchanged
+      ? '端口没有变化'
+      : ('已切到 ' + r.port + '。' + (r.hint || '') + '（当前页面随后可能断开，属正常）');
+    msg.className = 'setMsg ok';
+    $('#webPortNote').innerHTML = '容器内监听已改为 <code>' + esc(String(r.port || '')) + '</code>。'
+      + '请把 docker 的 <code>-p 宿主端口:' + esc(String(r.port || '')) + '</code> 对齐后再访问。';
+  } else {
+    msg.textContent = (r && r.error) || '切换失败';
+    msg.className = 'setMsg err';
   }
 }
 
@@ -1526,10 +2075,11 @@ async function saveSettings() {
 $('#setBtn').onclick = openSettings;
 $('#obMode').onchange = applyObMode;
 $('#obSave').onclick = saveOnebot;
+$('#webPortSave').onclick = savePort;
 $('#setInitShow').onclick = showInitialPass;
 $('#setConsoleShow').onclick = showConsolePass;
 $('#setClose').onclick = closeSettings;
-$('#setCancel').onclick = closeSettings;
+$('#pwdToggle').onclick = () => setPwdBox($('#pwdBox').hidden);
 $('#setSave').onclick = saveSettings;
 $('#setModal').addEventListener('click', e => { if (e.target.id === 'setModal') closeSettings(); });
 $('#newPass2').addEventListener('keydown', e => { if (e.key === 'Enter') saveSettings(); });

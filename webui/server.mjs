@@ -7,8 +7,20 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
-const PORT = Number(process.env.QQ_WEB_PORT || 8080);
+// 监听端口：环境变量给默认值，登录后可在「设置」里改，结果持久化到数据卷，
+// 下次启动优先读配置文件。改端口不会改变 docker 的端口映射，需同步调整。
+const PORT_FILE = path.join(process.env.QQ_DATA || '/data', 'qq-web-port.json');
+function readSavedPort() {
+  try {
+    const n = Number(JSON.parse(fs.readFileSync(PORT_FILE, 'utf8')).port);
+    if (Number.isInteger(n) && n >= 1024 && n <= 65535) return n;
+  } catch {}
+  const e = Number(process.env.QQ_WEB_PORT || 8080);
+  return Number.isInteger(e) && e >= 1024 && e <= 65535 ? e : 8080;
+}
+let PORT = readSavedPort();
 const HOST = process.env.QQ_WEB_HOST || '0.0.0.0';
 const ROOT = process.env.QQ_WEB_ROOT || '/opt/neronet-web';
 const DATA = process.env.QQ_DATA || '/data';
@@ -182,30 +194,84 @@ function setCookie(req, res, value, maxAge, path) {
 function loginPage(err = '') {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
 <title>QQ 消息</title>
 <style>
-  :root { color-scheme: dark; }
-  body { margin:0; min-height:100dvh; display:grid; place-items:center; background:#141414; color:#e5eaf3;
-    font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
-  form { width:min(100% - 40px, 320px); background:#1d1e1f; border:1px solid #363637;
-    border-radius:16px; padding:26px 22px; }
-  h1 { margin:0 0 4px; font-size:17px; }
-  p { margin:0 0 18px; color:#a3a6ad; font-size:13px; }
-  input { width:100%; box-sizing:border-box; min-height:44px; padding:0 12px; border-radius:10px;
-    border:1px solid #363637; background:#262727; color:inherit; font:inherit; outline:none; }
-  input:focus { border-color:#409eff; box-shadow:0 0 0 3px rgba(64,158,255,.18); }
-  button { margin-top:14px; width:100%; min-height:44px; border:0; border-radius:10px;
-    background:#409eff; color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
-  .e { margin-top:12px; color:#ff7b72; font-size:13px; min-height:18px; }
+  :root {
+    --bg:#0f1218; --bg2:#151a23; --panel:#1b2129; --line:#2c333e;
+    --text:#e8eef7; --dim:#98a2b3; --accent:#4b8bf5; --accent2:#7c5cff; --err:#ff6b6b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#eef2f8; --bg2:#f8fafc; --panel:#ffffff; --line:#dbe1ea;
+      --text:#1f2937; --dim:#667085; --accent:#2f6fe4; --accent2:#6d5cff; --err:#c8353a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
+    background:radial-gradient(60% 50% at 20% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+               radial-gradient(50% 45% at 90% 100%, color-mix(in srgb, var(--accent2) 20%, transparent), transparent 70%),
+               linear-gradient(180deg, var(--bg), var(--bg2));
+    color:var(--text); font:15px/1.55 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif; }
+  form { width:min(100%,380px); background:var(--panel); border:1px solid var(--line);
+    border-radius:18px; padding:28px 24px; box-shadow:0 18px 50px rgba(8,12,20,.28); }
+  h1 { margin:0 0 6px; font-size:18px; letter-spacing:.2px; }
+  p { margin:0 0 20px; color:var(--dim); font-size:13px; }
+  .fld { position:relative; display:block; }
+  input { width:100%; min-height:46px; padding:0 46px 0 13px; border-radius:11px;
+    border:1px solid var(--line); background:transparent; color:inherit; font:inherit; outline:none;
+    transition:border-color .16s ease, box-shadow .16s ease; }
+  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .eye { position:absolute; top:50%; right:6px; transform:translateY(-50%); width:36px; height:36px;
+    display:grid; place-items:center; border:0; background:transparent; color:var(--dim);
+    cursor:pointer; border-radius:8px; margin:0; padding:0; }
+  .eye:hover { color:var(--text); }
+  .eye svg { width:19px; height:19px; }
+  .eye .off { display:none; }
+  .fld.reveal .eye .on { display:none; }
+  .fld.reveal .eye .off { display:block; }
+  button.submit { margin-top:18px; width:100%; min-height:46px; border:0; border-radius:11px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff;
+    font-size:15px; font-weight:600; cursor:pointer; }
+  button.submit:active { transform:translateY(1px); }
+  .e { margin-top:12px; color:var(--err); font-size:13px; min-height:18px; }
 </style></head><body>
 <form method="post" action="./auth">
   <h1>QQ 消息</h1>
   <p>请输入访问密码</p>
-  <input type="password" name="pass" autocomplete="current-password" autofocus required>
-  <button type="submit">进入</button>
+  <label class="fld" id="fld">
+    <input id="pass" type="password" name="pass" autocomplete="current-password" autofocus required>
+    <button class="eye" id="eye" type="button" aria-label="显示密码" aria-pressed="false">
+      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.9 9.9 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3 3.6"/><path d="M6.3 7.8A17 17 0 0 0 2 12s3.6 6 10 6c1.4 0 2.6-.3 3.7-.7"/></svg>
+    </button>
+  </label>
+  <button class="submit" type="submit">进入</button>
   <div class="e">${err}</div>
-</form></body></html>`;
+</form>
+<script>
+/* 小眼睛：只切 input.type，不改 DOM 结构，失焦、点击别处、密码管理器自动填充后都不消失 */
+(function () {
+  var fld = document.getElementById('fld');
+  var inp = document.getElementById('pass');
+  var btn = document.getElementById('eye');
+  if (!fld || !inp || !btn) return;
+  function paint() {
+    var show = inp.type === 'text';
+    fld.classList.toggle('reveal', show);
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+  }
+  btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  btn.addEventListener('click', function () {
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+    paint();
+    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
+    var n = inp.value.length; try { inp.setSelectionRange(n, n); } catch (e) {}
+  });
+  inp.addEventListener('input', paint);
+  paint();
+})();
+</script></body></html>`;
 }
 
 /* ---------------- OneBot ---------------- */
@@ -479,6 +545,27 @@ function agent(agentPath, body) {
 }
 
 /* ---------------- 小工具 ---------------- */
+// 短超时版：只给状态查询用，避免登录代理无响应时页面一直转圈
+function agentWithTimeout(agentPath, body, ms) {
+  return new Promise(resolve => {
+    const payload = body || '';
+    let settled = false;
+    const done = v => { if (!settled) { settled = true; resolve(v); } };
+    const q = http.request({
+      socketPath: AGENT_SOCK, path: agentPath, method: payload ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, r => {
+      let out = '';
+      r.setEncoding('utf8');
+      r.on('data', d => { out += d; if (out.length > 262144) r.destroy(); });
+      r.on('end', () => { try { done(JSON.parse(out)); } catch { done({ ok: false, error: 'agent-bad-json' }); } });
+    });
+    q.on('error', e => done({ ok: false, error: 'agent-unreachable: ' + e.message }));
+    q.setTimeout(ms || 2500, () => { q.destroy(); done({ ok: false, error: 'agent-timeout' }); });
+    q.end(payload || undefined);
+  });
+}
+
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, {
@@ -497,6 +584,7 @@ const CACHE_TTL = {
   get_friend_msg_history: 3000
 };
 const cache = new Map();
+const staticCache = new Map(); // 静态文件 gzip 结果，按路径缓存
 function dropCache(prefix) {
   for (const k of cache.keys()) if (!prefix || k.startsWith(prefix)) cache.delete(k);
 }
@@ -574,6 +662,11 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   if (p === '/auth') {
+    // 直接打开 /auth（收藏、刷新、返回）也要能看见登录框，不能只认 POST
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(loginPage());
+    }
     if (req.method !== 'POST') { res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('method not allowed'); }
     const pass = new URLSearchParams(await readBody(req, 4096)).get('pass') || '';
     if (!checkPass(pass)) {
@@ -608,6 +701,101 @@ const server = http.createServer(async (req, res) => {
       initialPassword: { exists: init.exists, changed: init.changed, file: init.file, dir: init.dir },
       consolePassword: { exists: con.exists, file: con.file }
     });
+  }
+
+  // ---- 页面设置：统一状态（QQ 登录态 + OneBot + 端口）----
+  // 一处返回全部关键状态，避免前端多个请求各自超时导致「已登录/未登录」判断不一致。
+  if (p === '/qq/status') {
+    let qq = { reachable: false, state: 'unknown', ready: false, uin: '', message: '', updatedAt: '' };
+    const st = await agentWithTimeout('/state', '', 2500);
+    const s = st && st.state;
+    if (st && st.ok && s && typeof s === 'object') {
+      qq = {
+        reachable: true,
+        state: s.loginState == null ? 'unknown' : String(s.loginState),
+        // ready 只认代理给出的内核登录事件，不再靠转发接口是否通来猜
+        ready: !!(s.loggedIn || s.userLoggedIn),
+        uin: String(s.uin || ''),
+        message: String(s.lastError || ''),
+        updatedAt: String(s.updatedAt || '')
+      };
+    } else {
+      qq.message = (st && st.error) || '状态服务无响应';
+    }
+    const ob = obStatus();
+    return sendJson(res, 200, {
+      ok: true,
+      port: PORT,
+      loginUrl: (process.env.QQ_WEB_PUBLIC_PORT ? 'http://<宿主机IP>:' + process.env.QQ_WEB_PUBLIC_PORT : 'http://<宿主机IP>:<映射端口>') + '/',
+      qq, onebot: ob, at: new Date().toISOString()
+    });
+  }
+
+  // ---- 页面设置：网页访问端口（登录后可改）----
+  if (p === '/qq/port') {
+    if (req.method !== 'POST') {
+      return sendJson(res, 200, { ok: true, port: PORT, file: PORT_FILE, host: HOST });
+    }
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 4096)) || '{}'); } catch { body = {}; }
+    const n = Number(body.port);
+    if (!Number.isInteger(n)) return sendJson(res, 400, { ok: false, error: '端口要填整数' });
+    if (n < 1024 || n > 65535) return sendJson(res, 400, { ok: false, error: '端口范围是 1024-65535（1024 以下需要 root 权限）' });
+    if (n === PORT) return sendJson(res, 200, { ok: true, port: PORT, unchanged: true });
+
+    // 占用检测：先试着单独监听一次目标端口，能听就说明没被别的进程占用
+    const busy = await new Promise(resolve => {
+      const probe = net.createServer();
+      probe.once('error', e => resolve(e.code === 'EADDRINUSE' ? 'in-use' : e.code || 'error'));
+      probe.once('listening', () => probe.close(() => resolve('')));
+      probe.listen(n, HOST);
+    });
+    if (busy === 'in-use') return sendJson(res, 409, { ok: false, error: '端口 ' + n + ' 已被占用，换一个' });
+    if (busy) return sendJson(res, 400, { ok: false, error: '该端口不可用（' + busy + '）' });
+
+    const prev = PORT;
+    // 先把应答发出去，再动监听：server.close() 要等本连接上的请求结束，
+    // 若在 close 之后再应答，这条请求会一直等 close，close 又在等它 → 互相卡死。
+    sendJson(res, 200, {
+      ok: true, port: n, previous: prev, switching: true,
+      hint: '容器内已切到 ' + n + '。注意：docker 的 -p 映射不会自动跟着变，'
+        + '请把 -p 宿主端口:' + n + ' 对齐（或重建容器）后再访问；'
+        + '若切端口过程中出错，服务会自动退回 ' + prev + '。'
+    });
+    setImmediate(async () => {
+      try {
+        await new Promise((resolve, reject) => {
+          server.close(e => (e ? reject(e) : resolve()));
+          // 让 keep-alive 的空闲连接立刻断开，否则 close 会一直等它们
+          try { server.closeIdleConnections?.(); } catch {}
+        });
+        await new Promise((resolve, reject) => {
+          const onErr = e => { server.removeListener('listening', onOk); reject(e); };
+          const onOk = () => { server.removeListener('error', onErr); resolve(); };
+          server.once('error', onErr);
+          server.once('listening', onOk);
+          server.listen(n, HOST);
+        });
+        PORT = n;
+        try { fs.writeFileSync(PORT_FILE, JSON.stringify({ port: n, at: new Date().toISOString() }, null, 2) + '\n', { mode: 0o600 }); }
+        catch (e) { log('端口已切换但写入失败', e.message); }
+        log('网页端口已改：' + prev + ' -> ' + n);
+      } catch (e) {
+        // 回滚：切回原端口，避免把页面弄丢
+        try {
+          await new Promise((resolve, reject) => {
+            const onErr = err => { server.removeListener('listening', onOk); reject(err); };
+            const onOk = () => { server.removeListener('error', onErr); resolve(); };
+            server.once('error', onErr);
+            server.once('listening', onOk);
+            server.listen(prev, HOST);
+          });
+          PORT = prev;
+        } catch {}
+        log('网页端口切换失败，已退回 ' + prev + '：' + (e.message || e));
+      }
+    });
+    return;
   }
 
   // ---- 页面设置：查看 NeroNet 控制台初始密码（只在上游首次登录、密码未改过时存在）----
@@ -714,6 +902,8 @@ const server = http.createServer(async (req, res) => {
       if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: '请填写正确的 QQ 号' });
       if (!/^[0-9a-f]{32}$/.test(md5)) return sendJson(res, 400, { ok: false, error: '请填写密码' });
       const payload = { uin, passwordMd5: md5 };
+      const step = Number(q.step);
+      if (Number.isFinite(step) && step >= 0 && step <= 9) payload.step = step;
       const sig = String(q.proofWaterSig || '').slice(0, 2048);
       if (sig) {
         payload.proofWaterSig = sig;
@@ -722,6 +912,20 @@ const server = http.createServer(async (req, res) => {
       }
       log('QQ 账密登录 uin=' + maskUin(uin), 'proofSig=' + (sig ? 'Y' : 'N'));
       return sendJson(res, 200, await agent('/login', JSON.stringify(payload)));
+    }
+    // 人机验证完成后留在浏览器里的那条地址：把它交给登录代理，
+    // 由代理用链接里的 sig / uin-token 向腾讯换「设备验证二维码」。
+    if (action === 'verify_link') {
+      const link = String(q.url || '').trim().slice(0, 4096);
+      let u = null;
+      try { u = new URL(link); } catch { u = null; }
+      if (!u || (u.protocol !== 'https:' && u.protocol !== 'http:') || !u.hostname) {
+        return sendJson(res, 400, { ok: false, error: 'link-invalid' });
+      }
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      // 链接里带验证票据，日志只记长度和 uin，绝不写整条地址
+      log('QQ 用链接取验证二维码', 'uin=' + (uin ? maskUin(uin) : '-'), 'len=' + link.length);
+      return sendJson(res, 200, await agentWithTimeout('/verify/link', JSON.stringify({ url: link, uin }), 32000));
     }
     if (action === 'state') return sendJson(res, 200, await agent('/state', ''));
     if (action === 'quick_list') return sendJson(res, 200, await agent('/quick/list', '{}'));
@@ -737,10 +941,27 @@ const server = http.createServer(async (req, res) => {
       log('QQ 取验证二维码 uin=' + maskUin(uin) + (q.fresh ? ' fresh' : ''));
       return sendJson(res, 200, await agent('/verify/qr', JSON.stringify({ uin, fresh: !!q.fresh })));
     }
+    // 验证方式选择：内核用 o3 桥代腾讯验证页列出这次登录可用的方式。
+    // 不传链接时内核用本次登录自己拿到的验证上下文，链接只作为补票手段。
+    if (action === 'verify_methods') {
+      const link = String(q.url || '').trim().slice(0, 4096);
+      let u = null;
+      if (link) { try { u = new URL(link); } catch { u = null; } }
+      if (link && (!u || (u.protocol !== 'https:' && u.protocol !== 'http:'))) {
+        return sendJson(res, 400, { ok: false, error: 'link-invalid' });
+      }
+      const uin = String(q.uin || '').replace(/\D/g, '');
+      // 同样只记长度与 uin，不写整条地址
+      log('QQ 读取验证方式', 'uin=' + (uin ? maskUin(uin) : '-'), 'len=' + link.length);
+      return sendJson(res, 200, await agentWithTimeout('/verify/methods', JSON.stringify({ url: link, uin }), 20000));
+    }
     if (action === 'verify_page_qr') {
       const uin = String(q.uin || '').replace(/\D/g, '');
-      if (!/^\d{5,12}$/.test(uin)) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
-      return sendJson(res, 200, await agent('/verify/o3', JSON.stringify({ uin })));
+      const link = String(q.url || '').trim().slice(0, 4096);
+      const method = Number(q.method || 10) || 10;
+      if (!/^\d{5,12}$/.test(uin) && !link) return sendJson(res, 400, { ok: false, error: 'uin-invalid' });
+      log('QQ 验证方式取码', 'uin=' + (uin ? maskUin(uin) : '-'), 'method=' + method);
+      return sendJson(res, 200, await agentWithTimeout('/verify/o3', JSON.stringify({ uin, url: link, method }), 20000));
     }
     if (action === 'verify_guarantee') {
       const restart = !!q.restart;
@@ -792,16 +1013,47 @@ const server = http.createServer(async (req, res) => {
   }
 
   // ---- 静态页面 ----
+  // 单文件页面只有 index.html：内存里缓存一份压缩结果，带 ETag/Last-Modified，
+  // 浏览器重复打开只回 304，弱网和手机上快很多。
   let rel = decodeURIComponent(p);
   if (rel === '/' || rel === '') rel = '/index.html';
   const file = path.join(ROOT, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('not found'); }
-    res.writeHead(200, {
-      'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': file.endsWith('index.html') ? 'no-store' : 'public, max-age=3600'
-    });
+    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+    const isHtml = file.endsWith('index.html');
+    const etag = 'W/"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 22) + '"';
+    let mtime = '';
+    try { mtime = fs.statSync(file).mtime.toUTCString(); } catch {}
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && inm === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600' });
+      return res.end();
+    }
+    const head = {
+      'Content-Type': type,
+      ETag: etag,
+      'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600'
+    };
+    if (mtime) head['Last-Modified'] = mtime;
+    const text = type.startsWith('text/') || type.includes('javascript') || type.includes('json');
+    const gz = text && String(req.headers['accept-encoding'] || '').includes('gzip') && data.length > 1024;
+    if (gz) {
+      // 用 etag 作为缓存键，文件一改自动重新压缩
+      let hit = staticCache.get(file);
+      if (!hit || hit.tag !== etag) {
+        hit = { tag: etag, buf: zlib.gzipSync(data, { level: 6 }) };
+        staticCache.set(file, hit);
+      }
+      head['Content-Encoding'] = 'gzip';
+      head['Vary'] = 'Accept-Encoding';
+      head['Content-Length'] = hit.buf.length;
+      res.writeHead(200, head);
+      return res.end(hit.buf);
+    }
+    head['Content-Length'] = data.length;
+    res.writeHead(200, head);
     res.end(data);
   });
 });

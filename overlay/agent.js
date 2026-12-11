@@ -204,6 +204,7 @@
     var lastSig = { newDevicePullQrCodeSig: '', unusualDeviceQrSig: '', uinToken: '', jumpUrl: '', jumpWord: '' };
     var lastMd5 = '';         // 仅供 verifyNewDeviceWithPwd 即时重试，一旦结束立刻清空
     var lastSidHash = '';     // 最近一次 008 链接里 sid 的短哈希，用于核对前端提交的 sid 是否同一个
+    var lastProofAt = 0;      // 最近一次 008 票据下发的时刻：用来量「票据放了多久才提交」
     // loggedIn 只认内核事件（onLoginState=3 / onQRCodeLoginSucceed / 新设备验证通过），
     // getLoginList 有记录只代表本机存过号（hasRecord），不代表当前已登录。
     var state = { loggedIn: false, hasRecord: false, userLoggedIn: false, uin: null, msfStatus: null, loginState: null, updatedAt: null, lastError: null };
@@ -317,7 +318,38 @@
     // 时效：jumpUrl 里的 sig 只对这次 passwordLogin 有效，随后的 loginUnusualDevice 会换掉验证会话，
     // 晚发就是 code=4「请求已失效，请重新登录」，所以必须在 010 的当口先发这一发。
     var pageQrPending = false;
-    function pageQrCtx() {
+    // 从一条外部链接解析出验证上下文。人机验证做完后浏览器停在的那条地址里带着
+    // sig / uin-token，形状与 010 下发的 jumpUrl 一致，可以同样拿去取新设备二维码。
+    function ctxFromUrl(raw) {
+      var s = String(raw || '').trim();
+      if (!s || s.length > 4096) return null;
+      // 有些验证页把真正的地址塞在 jump_url / url / redirect_uri 里，展开一次再试
+      var cands = [s];
+      try {
+        var m = /[?&](?:jump_url|jumpUrl|redirect_uri|redirect|url|src_url)=([^&#]+)/i.exec(s);
+        if (m) { try { cands.push(decodeURIComponent(m[1])); } catch (e) {} }
+      } catch (e0) {}
+      for (var i = 0; i < cands.length; i++) {
+        try {
+          var x = new URL(String(cands[i]).replace(/&amp;/g, '&'));
+          var sig = x.searchParams.get('sig') || '';
+          if (!sig) continue;
+          return {
+            sig: sig,
+            tok: x.searchParams.get('uin-token') || x.searchParams.get('uin_token') || '',
+            uin: String(x.searchParams.get('uin') || '').replace(/\D/g, ''),
+            envfrom: x.searchParams.get('envfrom') || x.searchParams.get('from') || 'nt',
+            vid: x.searchParams.get('verify_id') || '',
+            vsc: x.searchParams.get('verify_scene') || '',
+            host: x.hostname
+          };
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    function pageQrCtx(juOverride) {
+      if (juOverride) return ctxFromUrl(juOverride);
       var ju = lastSig && lastSig.jumpUrl;
       if (!ju) return null;
       try {
@@ -341,9 +373,103 @@
       } catch (e) { return null; }
     }
 
-    function createPageQr(uin) {
+    // 粘贴进来的链接可能是码内容本身，也可能是带 str_url 的跳转页。
+    // 只判断「这条链接能不能直接当二维码内容用」。
+    function linkQrText(raw) {
+      var s = String(raw || '').replace(/&amp;/g, '&').trim();
+      var x = null;
+      try { x = new URL(s); } catch (e) { return ''; }
+      var v = x.searchParams.get('str_url') || '';
+      if (!v) return '';
+      if (/^https?:\/\//i.test(v)) return v;                                  // 参数里装的是完整码地址
+      if (/^(accounts|aq)\.qq\.com$/i.test(x.hostname)) return x.toString();  // 整条链接就是要编的码
+      return v;
+    }
+
+    function linkHostOk(h) {
+      h = String(h || '').toLowerCase();
+      return h === 'qq.com' || /\.qq\.com$/.test(h) || h === 'tencent.com' || /\.tencent\.com$/.test(h);
+    }
+
+    // 内核自己取这条链接的响应：只解析出码所需的参数，响应正文一律不回给前端。
+    // 只跟腾讯域名的链接，取之前先验一次，避免被当成任意地址的探针。
+    function fetchLink(raw, cb) {
+      var done = false, ac = null;
+      var timer = null;
+      var firstHost = '';
+      try { firstHost = new URL(String(raw)).hostname; } catch (e0) { return cb('host-blocked', '', raw); }
+      if (!linkHostOk(firstHost)) return cb('host-blocked', '', raw);
+      try { ac = new AbortController(); } catch (e) {}
+      timer = setTimeout(function () { try { ac && ac.abort(); } catch (e) {} }, 9000);
+      var finish = function (err, body, finalUrl) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        cb(err, body, finalUrl);
+      };
+      try {
+        fetch(raw, {
+          redirect: 'follow',
+          signal: ac && ac.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8'
+          }
+        }).then(function (r) {
+          var finalUrl = String(r.url || raw);
+          var host = '';
+          try { host = new URL(finalUrl).hostname; } catch (e0) {}
+          if (!linkHostOk(host)) return finish('host-blocked', '', finalUrl);
+          return r.text().then(function (t) {
+            finish('', String(t || '').slice(0, 262144), finalUrl);
+          });
+        }).catch(function (e1) { finish('net', '', raw); });
+      } catch (e2) { finish('net', '', raw); }
+    }
+
+    // 从响应正文里认出「能扫的码地址」或「验证参数」，只保留提取结果
+    function scanLinkBody(body) {
+      var out = { text: '', ctx: null };
+      var t = String(body || '')
+        .replace(/\\u0026/gi, '&').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+      var urls = t.match(/https?:\/\/[^\s"'<>\\]{16,900}/g) || [];
+      for (var i = 0; i < urls.length && i < 400; i++) {
+        var s = urls[i], h = '';
+        try { h = new URL(s).hostname; } catch (e0) { continue; }
+        if (!linkHostOk(h)) continue;
+        if (!out.text && /[?&]str_url=/.test(s)) out.text = s;
+        if (!out.ctx) { try { out.ctx = ctxFromUrl(s); } catch (e1) {} }
+      }
+      return out;
+    }
+
+    function rowsOfMatrix(mat) {
+      return mat.map(function (row) {
+        return row.map(function (v) { return v ? '1' : '0'; }).join('');
+      });
+    }
+
+    // 拿到码内容就地编码并落盘；返回给前端的只有矩阵，没有任何页面内容
+    function sendLinkQr(res, uin, text, from) {
+      var mm = encodeTextQr(String(text));
+      if (!mm) return json(res, 200, { ok: false, error: 'qr-encode-failed' });
+      var g0 = verifyGen;
+      vqr = { at: Date.now(), atIso: new Date().toISOString(), state: 1, gen: g0,
+              kind: 'text', size: mm.size, matrix: mm.matrix, tips: '用手机QQ扫码确认这次登录' };
+      writeJson(VQR_FILE, vqr);
+      if (/^\d{5,12}$/.test(uin)) ndPoll(uin, '', String(text), g0);
+      log('verify/link 本地出码 via=' + from + ' size=' + mm.size + ' textLen=' + String(text).length);
+      return json(res, 200, { ok: true, state: 'ok', kind: 'text', size: mm.size,
+        tips: vqr.tips, left: 120, rows: rowsOfMatrix(vqr.matrix) });
+    }
+
+    function createPageQr(uin, ctxOverride) {
       return new Promise(function (resolve) {
-        var ctx = pageQrCtx();
+        // ctxOverride 可以是一段链接，也可以是已解析好的验证上下文：
+        // 验证方式选择页拿到的 sig 与 010 的 jumpUrl 同构，不必非等 jumpUrl
+        var ctx = (ctxOverride && typeof ctxOverride === 'object')
+          ? ctxOverride
+          : pageQrCtx(ctxOverride);
         var o3u = String((ctx && ctx.uin) || uin || '');
         if (!ctx) return resolve({ ok: false, error: 'no-jump-url' });
         if (!/^\d{5,12}$/.test(o3u)) return resolve({ ok: false, error: 'uin-required' });
@@ -695,6 +821,7 @@
         var sidM = /[?&]sid=([^&]+)/.exec(String(info.proofWaterUrl || ''));
         // 只有拿到新的 008 链接才更新，避免 012/成功返回把基准清空导致后续无法比对
         if (sidM) lastSidHash = h8(sidM[1]);
+        if (info.proofWaterUrl) lastProofAt = Date.now();
         // 保存新设备验证上下文（仅内存）：010 的返回里确实带 sig，之前只传 uin 所以一直拿不到码
         lastSig = {
           newDevicePullQrCodeSig: info.newDevicePullQrCodeSig ? String(info.newDevicePullQrCodeSig) : '',
@@ -1053,8 +1180,9 @@
     }
 
     // 取码入口：先 flag=1 拿 str_url，编码成矩阵写进 vqr，再开轮询
-    function newDeviceQr(uin) {
-      var ctx = pageQrCtx();
+    // ctxOverride：来自用户粘贴的验证链接时，用它替代 lastSig.jumpUrl
+    function newDeviceQr(uin, ctxOverride) {
+      var ctx = ctxOverride || pageQrCtx();
       if (!ctx) return Promise.resolve({ ok: false, error: 'no-jump-url' });
       var g = verifyGen;
       var u = String(ctx.uin || uin || '');
@@ -1192,12 +1320,27 @@
                 var psig = b.proofWaterSig ? String(b.proofWaterSig).slice(0, 2048) : '';
                 var prand = b.proofWaterRand ? String(b.proofWaterRand).slice(0, 512) : '';
                 var psid = b.proofWaterSid ? String(b.proofWaterSid).slice(0, 512) : '';
-                var args = { uin: uin, passwordMd5: md5 };
-                if (psig) { args.proofWaterSig = psig; args.proofWaterRand = prand; args.proofWaterSid = psid; }
+                // 内核把这轮登录拆成 step：首次 0、要补防水墙/验证 1、新设备确认 2。
+                // 老版本没传 step，回传票据时内核按「新的一次登录」处理，腾讯侧就判
+                // 「你太久没有操作」（140022012）——票据本身没过期。
+                var stepN = Number(b.step);
+                if (!isFinite(stepN) || stepN < 0 || stepN > 9) stepN = 0;
+                var args = { uin: uin, passwordMd5: md5, step: stepN };
+                if (psig) {
+                  // 内核这几个字段是二进制：传字符串会被当成字符数组，腾讯侧判票据无效，
+                  // 表现就是「验证完成后立刻提示身份验证时间过长/流程已失效」
+                  var enc = new TextEncoder();
+                  args.proofWaterSig = enc.encode(psig);
+                  args.proofWaterRand = enc.encode(prand);
+                  args.proofWaterSid = enc.encode(psid);
+                  args.unusualDeviceCheckSig = new Uint8Array(0);
+                  args.newDeviceLoginSig = '';
+                }
                 // 只记 uin 与验证结果是否携带，绝不记密码、ticket 值
-                log('passwordLogin start uin=' + uin + ' proofSig=' + (psig ? 'Y' : 'N') +
-                    (psig ? '/sigLen:' + psig.length + '/rand:' + prand.length + '/sid:' + psid.length +
-                      '/sidMatch:' + (lastSidHash && h8(psid) === lastSidHash ? 'Y' : 'N') : ''));
+                log('passwordLogin start uin=' + maskUin(uin) + ' proofSig=' + (psig ? 'Y' : 'N') +
+                    (psig ? '/step:' + stepN + '/sigLen:' + psig.length + '/rand:' + prand.length + '/sid:' + psid.length +
+                      '/sidMatch:' + (lastSidHash && h8(psid) === lastSidHash ? 'Y' : 'N') +
+                      '/ticketAge:' + (lastProofAt ? Math.round((Date.now() - lastProofAt) / 1000) + 's' : '-') : ''));
                 // 新一轮账密登录：上一轮的新设备验证码与轮询立刻作废，
                 // 否则前端会拿旧码给用户扫，手机上必定「请求失败」。
                 verifyGen++;
@@ -1275,6 +1418,120 @@
               }
             });
           }
+          // 验证方式选择页：腾讯把这一页交给客户端的 o3 桥，浏览器里点不动。
+          // 内核代发 QueryVerifyReason + QueryVerifyList，把可用方式列出来给前端渲染。
+          if (req.method === 'POST' && u === '/verify/methods') {
+            return readBody(req, function (b) {
+              try {
+                var murl = String((b && b.url) || '').trim().slice(0, 4096);
+                var muin = String((b && b.uin) || gvUin || '').replace(/\D/g, '');
+                // 链接解析不出票据时（例如贴的是验证页本体），仍用本次登录自己拿到的上下文
+                var mctx = (murl && ctxFromUrl(murl)) || pageQrCtx();
+                if (!mctx) return json(res, 200, { ok: false, error: murl ? 'no-sig' : 'no-jump-url' });
+                var m2 = String(mctx.uin || muin || '').replace(/\D/g, '');
+                if (!/^\d{5,12}$/.test(m2)) return json(res, 200, { ok: false, error: 'uin-required' });
+                var mbase = {
+                  busi_type: 7, scene_type: 9, version: '1.0.0',
+                  login_time: Math.round(Date.now() / 1000), platform: 'pc',
+                  login_sig: { uin: Number(m2), sig: mctx.sig, uin_token: mctx.tok }
+                };
+                log('verify/methods start sigLen=' + String(mctx.sig || '').length +
+                    ' tokLen=' + String(mctx.tok || '').length + ' uin=' + maskUin(m2));
+                return o3Call('QueryVerifyReason', mbase).then(function (r1) {
+                  log(o3Brief('verify/methods QueryVerifyReason', r1));
+                  return o3Call('QueryVerifyList', mbase).then(function (r2) {
+                    log(o3Brief('verify/methods QueryVerifyList', r2));
+                    var d = (r2 && r2.data) || {};
+                    var ids = [];
+                    try {
+                      if (Array.isArray(d.verify_list)) {
+                        d.verify_list.forEach(function (x) {
+                          var id = Number(x);
+                          if (id && ids.indexOf(id) < 0) ids.push(id);
+                        });
+                      }
+                    } catch (e7) {}
+                    // 10/11=手机QQ扫码，5/2=密码校验，3/4=短信验证；只暴露编号与名称
+                    var names = { 2: '密码验证', 3: '短信验证', 4: '短信验证', 5: '密码验证',
+                                  10: '手机QQ扫码验证', 11: '手机QQ扫码验证' };
+                    var list = ids.map(function (id) {
+                      return { id: id, name: names[id] || ('验证方式 ' + id) };
+                    });
+                    if (!list.length) {
+                      return json(res, 200, { ok: false, error: 'method-list-failed',
+                        retCode: (r2 && r2.rc === undefined) ? null : r2.rc });
+                    }
+                    return json(res, 200, { ok: true, methods: list,
+                      def: Number(d.default_verify) || 0, sms: !!d.sms_phone });
+                  });
+                }).catch(function (e) {
+                  json(res, 200, { ok: false, error: String(e && (e.message || e)).slice(0, 120) });
+                });
+              } catch (e8) {
+                json(res, 500, { ok: false, error: String(e8 && (e8.message || e8)).slice(0, 160) });
+              }
+            });
+          }
+          // 人机验证完成后浏览器停在的那条地址：用它换「设备验证二维码」。
+          // 链接里带 sig / uin-token 时走 OIDB flag=1（与 NapCat 同一条 HTTPS 路），
+          // 链接本身就是码内容（带 str_url）时本地直接编码，不再向腾讯要。
+          if (req.method === 'POST' && u === '/verify/link') {
+            return readBody(req, function (b) {
+              try {
+                var raw = String((b && b.url) || '').trim().slice(0, 4096);
+                if (!/^https?:\/\//i.test(raw)) return json(res, 400, { ok: false, error: 'link-invalid' });
+                // 只记参数名与长度，不记值：真实链接的形状决定后面走哪条取码路
+                var shape = '';
+                try {
+                  var lk = new URL(raw.replace(/&amp;/g, '&'));
+                  var ps = [];
+                  lk.searchParams.forEach(function (v, k) { ps.push(k + '(' + String(v).length + ')'); });
+                  shape = 'host=' + lk.hostname + ' path=' + lk.pathname.slice(0, 32) +
+                          ' params=' + ps.join(' ').slice(0, 260);
+                } catch (eShape) {}
+                var luin = String((b && b.uin) || gvUin || '').replace(/\D/g, '');
+                var text = linkQrText(raw);
+                if (text) { log('verify/link shape ' + shape + ' mode=text'); return sendLinkQr(res, luin, text, 'link'); }
+                var lctx = ctxFromUrl(raw);
+                log('verify/link shape ' + shape + ' mode=' + (lctx ? 'oidb' : 'fetch'));
+                // OIDB 不行就由内核直接取这条链接的响应，自己把参数解析出来；
+                // 前端只会收到矩阵或错误码，正文一律不过去。
+                var fail = function (prev) {
+                  fetchLink(raw, function (err, body) {
+                    if (err) {
+                      return json(res, 200, (prev && prev.retCode !== undefined) ? prev
+                        : { ok: false, error: 'link-fetch-' + err });
+                    }
+                    var found = scanLinkBody(body);
+                    if (found.text) return sendLinkQr(res, luin, found.text, 'page');
+                    if (found.ctx) {
+                      var u2 = String(found.ctx.uin || luin || '').replace(/\D/g, '');
+                      if (!/^\d{5,12}$/.test(u2)) return json(res, 400, { ok: false, error: 'uin-invalid' });
+                      gvUin = u2;
+                      return newDeviceQr(u2, found.ctx).then(function (r2) { json(res, 200, r2); },
+                        function (e4) {
+                          json(res, 200, { ok: false, error: String(e4 && (e4.message || e4)).slice(0, 120) });
+                        });
+                    }
+                    json(res, 200, (prev && (prev.retCode !== undefined || prev.prompt)) ? prev
+                      : { ok: false, error: 'link-no-qr' });
+                  });
+                };
+                if (!lctx) return fail();
+                var u1 = String(lctx.uin || luin || '').replace(/\D/g, '');
+                if (!/^\d{5,12}$/.test(u1)) return json(res, 400, { ok: false, error: 'uin-invalid' });
+                gvUin = u1;
+                log('verify/link oidb sigLen=' + lctx.sig.length + ' tokLen=' + lctx.tok.length +
+                    ' uin=' + maskUin(u1));
+                newDeviceQr(u1, lctx).then(function (r) {
+                  if (r && r.ok) return json(res, 200, r);
+                  fail(r);
+                }, function (e2) { fail(null); });
+              } catch (e3) {
+                json(res, 500, { ok: false, error: String(e3 && (e3.message || e3)).slice(0, 200) });
+              }
+            });
+          }
           // 新设备验证二维码：内核在待验证上下文里出码，成功后返回矩阵
           // 新设备验证二维码：由 onUnusualDeviceVerifyState 事件下发，这里只读缓存，
           // 缓存过期才在待验证上下文里补一次 loginUnusualDevice。
@@ -1344,11 +1601,22 @@
           if (req.method === 'POST' && u === '/verify/o3') {
             return readBody(req, function (b) {
               try {
-                var ouin = String((b && b.uin) || gvUin || '');
-                if (!/^\d{5,12}$/.test(ouin)) return json(res, 400, { ok: false, error: 'uin-required' });
-                if (!lastSig || !lastSig.jumpUrl) return json(res, 400, { ok: false, error: 'no-jump-url' });
-                log('verify/o3 request uin=' + maskUin(ouin));
-                newDeviceQr(ouin).then(function (r) { json(res, 200, r); },
+                var ouin = String((b && b.uin) || gvUin || '').replace(/\D/g, '');
+                var ourl = String((b && b.url) || '').trim().slice(0, 4096);
+                var method = Number((b && b.method) || 10) || 10;
+                // 只实现了「手机QQ扫码验证」（guarantee_src=1）；其余方式由腾讯页面处理
+                if (method !== 10 && method !== 11) {
+                  return json(res, 200, { ok: false, error: 'method-unsupported' });
+                }
+                // 优先用这条链接自带的验证参数，其次才回退到 010 下发的 jumpUrl
+                var octx = (ourl && ctxFromUrl(ourl)) || pageQrCtx();
+                if (!octx) return json(res, 200, { ok: false, error: ourl ? 'no-sig' : 'no-jump-url' });
+                var ou = String(octx.uin || ouin || '').replace(/\D/g, '');
+                if (!/^\d{5,12}$/.test(ou)) return json(res, 200, { ok: false, error: 'uin-required' });
+                gvUin = ou;
+                log('verify/o3 CreateGuarantee uin=' + maskUin(ou) +
+                    ' sigLen=' + String(octx.sig || '').length + ' tokLen=' + String(octx.tok || '').length);
+                return createPageQr(ou, octx).then(function (r) { json(res, 200, r); },
                   function (e) { json(res, 200, { ok: false, error: String(e && (e.message || e)).slice(0, 160) }); });
               } catch (e3) {
                 json(res, 500, { ok: false, error: String(e3 && (e3.message || e3)).slice(0, 200) });
