@@ -1,10 +1,10 @@
 # NeroNet Linux 容器镜像（带网页扫码 / 账密登录）
-# 上游：https://github.com/RinkaSK/NeroNet  v2.2.0 ；本镜像版本 2.2.0
+# 上游：https://github.com/RinkaSK/NeroNet  v2.2.2 ；本镜像版本 2.2.2
 # 许可：PolyForm Noncommercial License 1.0.0（仅限非商业用途）
 # Required Notice: Copyright 2026 NeroNet 项目组
 services:
   neronet:
-    image: ghcr.io/yukangxi/neronet-linux-container:2.2.0
+    image: ghcr.io/yukangxi/neronet-linux-container:2.2.2
     container_name: neronet
     restart: always
     shm_size: 1gb
@@ -20,7 +20,9 @@ services:
     volumes:
       - neronet-data:/data          # 登录态、OneBot 配置、网页密码、日志（换机只搬这个卷）
       - neronet-qq:/opt/QQ          # QQ 程序目录，必须是卷
+      - neronet-native:/opt/neronet/NeroNet/native  # QQ 组件目录，必须是卷（不挂会反复重启 QQ）
 
 volumes:
   neronet-data:
   neronet-qq:
+  neronet-native:

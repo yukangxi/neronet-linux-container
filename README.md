@@ -13,7 +13,7 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 | 项 | 内容 |
 | --- | --- |
 | 上游项目 | <https://github.com/RinkaSK/NeroNet> |
-| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:latest`（也可换成任一版本标签） |
+| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.2.2`（`:latest` 指向最新版本） |
 | 版本说明 | 每个版本一份更新记录，见下方「版本更新记录」 |
 | 支持平台 | `linux/amd64` |
 | 许可证 | PolyForm Noncommercial License 1.0.0，**仅限非商业用途**，详见下文「许可与合规」 |
@@ -22,16 +22,19 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 
 | 版本 | 主要变化 | 更新说明 |
 | --- | --- | --- |
+| 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启 | [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md) |
 | 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [CHANGELOG-2.2.0.md](CHANGELOG-2.2.0.md) |
 | 2.1.2 | 首个公开版本：NeroNet v2.1.2 + QQ + 虚拟显示一体化，网页扫码登录 | [CHANGELOG-2.1.2.md](CHANGELOG-2.1.2.md) |
 
 ## 主要功能
 
 - **网页完成 QQ 登录**：手机 QQ 扫码、账号密码、本机记录一键登录都在浏览器里完成，不依赖 VNC；
-  新设备验证同样在页面上弹出二维码确认。
+  人机验证与新设备确认同样在页面上完成，验证通过后自动继续登录。
 - **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成。
   初始密码写在 `/data/webui-initial-password.txt`，登录进入聊天界面后可在右上角「设置」里查看、修改；改过密码后该文件自动删除。
   首次生成时密码会打印一次到容器日志，之后不再输出。
+- **设置面板**：改访问密码、查看初始密码与控制台初始密码、改网页端口（1024–65535，改前探测占用）。
+- **深色 / 浅色主题**：默认跟随系统，也可手动切换。
 - **控制台初始密码**：上游 5099 控制台首次启动时，容器会为它生成初始密码并交给上游，
   同时写到 `/data/neronet-console-initial-password.txt`，登录后在「设置」里可查看；
   控制台密码改过或非首次登录时不再显示（文件会被自动删除）。
@@ -52,8 +55,12 @@ docker run -d --name neronet \
   -e QQ_WEB_PASSWORD='自己设一个访问密码' \
   -v neronet-data:/data \
   -v neronet-qq:/opt/QQ \
-  ghcr.io/yukangxi/neronet-linux-container:latest
+  -v neronet-native:/opt/neronet/NeroNet/native \
+  ghcr.io/yukangxi/neronet-linux-container:2.2.2
 ```
+
+`/opt/QQ` 与 `/opt/neronet/NeroNet/native` 必须挂卷：前者放 QQ 程序，后者是 QQ 组件目录，
+后者不挂卷会出现「QQ 反复重启」（原因见 [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md)）。
 
 1. 打开 `http://<宿主机IP>:8080/`，输入访问密码，用手机 QQ 扫码或账号密码登录；
 2. 登录完成后打开 `http://<宿主机IP>:5099/`，进入 **NeroNet 自带控制台**配置 OneBot、token 与外部客户端接入（上游原有功能）；

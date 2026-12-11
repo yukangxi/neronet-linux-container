@@ -1,31 +1,33 @@
 # ============================================================
-# NeroNet 2.2.0 —— 在 NeroNet 2.2.0 之上增加「网页扫码 / 账密登录」的二次发行镜像
+# NeroNet 2.2.2 —— 在 NeroNet 2.2.2 之上增加「网页扫码 / 账密登录」的二次发行镜像
 #
 # 上游项目：https://github.com/RinkaSK/NeroNet  （PolyForm Noncommercial License 1.0.0）
 # Required Notice: Copyright 2026 NeroNet 项目组
 #
 # 基础镜像不随本仓库分发（其中含 QQ 客户端，许可不允许再分发）。
-# 请先按上游说明用 NeroNet-2.2.0-docker.zip 构建出 NeroNet 2.2.0 镜像，
+# 请先按上游说明用 NeroNet-2.2.2-docker.zip 构建出 NeroNet 2.2.2 镜像，
 # 再以它的标签作为 BASE_IMAGE 构建本镜像：
 #
-# 基础镜像要与本镜像区分开，否则会覆盖上游 2.2.0 的标签：
+# 基础镜像要与本镜像区分开，否则会覆盖上游 2.2.2 的标签：
 #
-#   docker build -t neronet:2.2.0-base ./NeroNet-2.2.0-docker
-#   docker build --build-arg BASE_IMAGE=neronet:2.2.0-base -t neronet:2.2.0 .
+#   docker build -t neronet:2.2.2-base ./NeroNet-2.2.2-docker
+#   docker build --build-arg BASE_IMAGE=neronet:2.2.2-base -t neronet:2.2.2 .
 #
-# 只想用不构建：ghcr.io/yukangxi/neronet-linux-container:2.2.0
+# 只想用不构建：ghcr.io/yukangxi/neronet-linux-container:2.2.2
 # ============================================================
-ARG BASE_IMAGE=neronet:2.2.0-base
+ARG BASE_IMAGE=neronet:2.2.2-base
 FROM ${BASE_IMAGE}
 
+ARG NERONET_VERSION=2.2.2
+
 LABEL org.opencontainers.image.title="NeroNet Linux (with web UI)"
-LABEL org.opencontainers.image.version="2.2.0"
+LABEL org.opencontainers.image.version="${NERONET_VERSION}"
 LABEL org.opencontainers.image.source="https://github.com/yukangxi/neronet-linux-container"
 LABEL org.opencontainers.image.upstream="https://github.com/RinkaSK/NeroNet"
 LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
-LABEL org.opencontainers.image.description="NeroNet 2.2.0 + 网页扫码/账密登录。Required Notice: Copyright 2026 NeroNet 项目组"
+LABEL org.opencontainers.image.description="NeroNet ${NERONET_VERSION} + 网页扫码/账密登录。Required Notice: Copyright 2026 NeroNet 项目组"
 
-ENV NERONET_LOCAL_BUILD=2.2.0 \
+ENV NERONET_LOCAL_BUILD=${NERONET_VERSION} \
     QQ_WEB_PORT=8080 \
     QQ_WEB_ROOT=/opt/neronet-web \
     QQ_DATA=/data
@@ -53,6 +55,9 @@ RUN chmod 755 /usr/local/bin/neronet-web-entry \
 USER neronet
 
 EXPOSE 8080 5099 3000 3001 5900
-VOLUME ["/data", "/opt/QQ"]
+# native 目录单独做卷：2.2.2 用 /proc/<pid>/maps 的 inode+设备号判断 QQ 是否加载了
+# 组件，overlayfs 下镜像层文件的 stat 设备号与 maps 不一致会导致误判、反复重启 QQ。
+# 卷里的文件与 maps 记录在同一底层文件系统，比对即可命中，且路径仍在 /opt/neronet 下。
+VOLUME ["/data", "/opt/QQ", "/opt/neronet/NeroNet/native"]
 
 ENTRYPOINT ["/usr/local/bin/neronet-web-entry"]
