@@ -40,8 +40,8 @@ const MIME = {
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'
 };
 
-// 运行日志只写数据卷里的文件，不写容器标准输出：
-// 容器日志（面板里看的那份）只保留首次启动时打印的网页访问密码。
+// 运行日志只写数据卷里的文件，不写容器标准输出；
+// 容器日志（面板里看的那份）只留启动提示，任何密码都不进日志。
 const LOG_FILE = path.join(DATA, 'qq-web.log');
 const log = (...a) => {
   try {
@@ -138,7 +138,7 @@ function consolePassInfo() {
 }
 
 // 首次启动：没有配置文件就按环境变量生成一份。
-// 无论密码来自环境变量还是随机生成，都明确打到日志里，方便在面板的容器日志中查看。
+// 明文密码只写进数据卷里的初始密码文件（0600），不打印到任何日志。
 function bootstrapAuth() {
   if (authCfg()) return;
   const given = String(process.env.QQ_WEB_PASSWORD || '');
@@ -149,7 +149,7 @@ function bootstrapAuth() {
     fs.mkdirSync(path.dirname(AUTH_CFG), { recursive: true });
     fs.writeFileSync(AUTH_CFG, JSON.stringify({ salt, hash, secret: crypto.randomBytes(32).toString('base64url') }), { mode: 0o600 });
     authCache = undefined;   // 丢掉之前读失败的缓存，否则新密码校验永远不通过
-    // 明文密码由启动脚本打印到容器日志（仅首次），这里不重复输出
+    // 明文密码只落在数据卷的初始密码文件里，启动脚本和日志都不输出
     log('网页访问密码已生成，配置写入 ' + AUTH_CFG);
     writeInfoFile(pass);
   } catch (e) { log('写访问密码配置失败', e.message); }
