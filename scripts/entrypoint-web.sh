@@ -2,9 +2,14 @@
 # 启动顺序：先在后台拉起网页服务，再把主进程交给 NeroNet 原有的入口，
 # 这样 QQ 与 NeroNet 的启动流程完全不变，网页只是多监听一个端口。
 #
-# 日志约定：容器标准输出（面板「日志」里看到的那份）只在首次启动时打印一行
-# 网页访问密码；网页与 NeroNet 的运行日志都写进数据卷，不输出到画面。
+# 日志约定：网页服务、登录代理、上游 NeroNet / QQ 的输出全部写容器标准输出，
+# `docker logs`（面板「日志」）里能看到完整运行日志。
+# 自有日志统一为「ISO8601 时间 [来源] 内容」，并用分隔行区分上游输出段落。
+# 网页访问密码属于敏感信息，不写容器日志：首次生成的密码只在网页登录页面上显示，
+# 登录成功后不再显示，之后可在页面「设置」里查看或修改。
 set -u
+
+log() { printf '%s [qq-web] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
 NODE_BIN=""
 for c in "${QQ_NODE:-}" /opt/neronet/NeroNet/node /usr/local/bin/node /usr/bin/node; do
@@ -16,14 +21,20 @@ AUTH_CFG="$DATA_DIR/qq-web-auth.json"
 CONSOLE_CFG="$DATA_DIR/bot/config/webui.json"
 CONSOLE_PASS="$DATA_DIR/neronet-console-initial-password.txt"
 
-# 首次启动（还没有网页访问密码配置）时，把这次生效的访问密码打印一次。
-# 之后重启容器配置已存在，不再输出，避免密码反复出现在日志里。
+ARCH=$(dpkg --print-architecture 2>/dev/null || uname -m)
+log "启动 NeroNet 网页登录镜像 ${NERONET_LOCAL_BUILD:-unknown}（$ARCH）"
+log "数据目录 $DATA_DIR；网页端口 ${QQ_WEB_PORT:-8080}；控制台端口 5099"
+
+# 首次启动（还没有网页访问密码配置）时生成访问密码：
+# 只通过环境变量交给网页服务，由网页写入数据卷并显示在登录页面上，绝不打印到容器日志。
 if [ ! -f "$AUTH_CFG" ]; then
   if [ -z "${QQ_WEB_PASSWORD:-}" ]; then
     QQ_WEB_PASSWORD=$(head -c 64 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-16)
     export QQ_WEB_PASSWORD
   fi
-  echo "网页访问密码（仅首次显示）：$QQ_WEB_PASSWORD"
+  log "首次启动，已生成网页访问密码：请在网页登录页面上查看（不写容器日志）"
+else
+  log "已存在网页访问密码配置，沿用数据目录中的设置"
 fi
 
 # 上游控制台（5099）首次启动时要初始化一个管理密码。
@@ -38,16 +49,21 @@ if [ ! -f "$CONSOLE_CFG" ] && [ -z "${NERONET_WEBUI_BOOTSTRAP_PASSWORD:-}" ]; th
       echo "密码：$BOOT_PASS"
       echo "生成时间：$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     } > "$CONSOLE_PASS" 2>/dev/null && chmod 600 "$CONSOLE_PASS"
+    log "已生成控制台初始密码：见数据目录 $(basename "$CONSOLE_PASS") 与网页「设置」"
   fi
 fi
 
 if [ -n "$NODE_BIN" ]; then
-  # /data 是持久卷，日志放在卷里方便排查；只写文件，不占容器日志
-  LOG="$DATA_DIR/qq-web.log"
-  "$NODE_BIN" /opt/neronet-web/server.mjs >> "$LOG" 2>&1 &
+  # 网页服务的日志直接进容器标准输出，交给 docker logs 统一收集
+  "$NODE_BIN" /opt/neronet-web/server.mjs 2>&1 &
+  WEB_PID=$!
+  log "网页服务已启动（pid $WEB_PID）"
 else
-  echo "[qq-web] 未找到 node，跳过网页服务（QQ 与 NeroNet 不受影响）"
+  log "未找到 node，跳过网页服务（QQ 与 NeroNet 不受影响）"
 fi
 
-# 上游启动输出同样写文件，容器日志只保留上面那一行密码
-exec /usr/local/bin/neronet-entrypoint "$@" >> "$DATA_DIR/qq-console.log" 2>&1
+log "===== 以下为上游 NeroNet / QQ 的原始输出 ====="
+
+# 上游入口保持前台运行（PID 1），输出不再重定向到文件：信号与退出行为跟以前一致，
+# 日志直接进容器标准输出。
+exec /usr/local/bin/neronet-entrypoint "$@" 2>&1

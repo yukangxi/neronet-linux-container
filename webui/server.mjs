@@ -40,12 +40,11 @@ const MIME = {
   '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json'
 };
 
-// 运行日志只写数据卷里的文件，不写容器标准输出：
-// 容器日志（面板里看的那份）只保留首次启动时打印的网页访问密码。
-const LOG_FILE = path.join(DATA, 'qq-web.log');
+// 运行日志统一写容器标准输出，`docker logs` / 面板「日志」可直接看到全部日志。
+// 密码一类的敏感值不经过这里：访问密码只在登录页面上显示，不写任何日志通道。
 const log = (...a) => {
   try {
-    fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + a.map(v => String(v)).join(' ') + '\n');
+    process.stdout.write(new Date().toISOString() + ' [qq-web] ' + a.map(v => String(v)).join(' ') + '\n');
   } catch {}
 };
 const maskUin = uin => { const s = String(uin || ''); return s.length <= 4 ? '***' : s.slice(0, 3) + '***' + s.slice(-2); };
@@ -70,6 +69,8 @@ function publicHint() {
 // 页面的「设置」里能看到它在不在、以及内容。
 const INIT_PASS_FILE = path.join(DATA, 'webui-initial-password.txt');
 const PASS_CHANGED_MARK = path.join(DATA, '.webui-password-changed');
+// 首次成功登录后写这个标记：登录页面不再显示初始密码提示。
+const FIRST_LOGIN_MARK = path.join(DATA, '.webui-first-login-done');
 
 function writeInfoFile(pass) {
   const lines = [
@@ -94,7 +95,8 @@ function initialPassInfo() {
     }
   } catch {}
   const changed = fs.existsSync(PASS_CHANGED_MARK);
-  return { exists, password, changed, file: INIT_PASS_FILE, dir: DATA };
+  const firstLogin = fs.existsSync(FIRST_LOGIN_MARK);
+  return { exists, password, changed, firstLogin, file: INIT_PASS_FILE, dir: DATA };
 }
 
 // 老数据卷升级上来的情况：没有初始密码文件，但环境变量里的密码仍然是当前密码，
@@ -192,6 +194,13 @@ function setCookie(req, res, value, maxAge, path) {
   res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=' + p + '; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : ''));
 }
 function loginPage(err = '') {
+  // 初始访问密码只在登录页面上出示一次：登录成功后写 FIRST_LOGIN_MARK，提示即消失。
+  // 密码不进 docker logs、不写任何可被采集的日志通道。
+  const init = initialPassInfo();
+  const showInit = init.exists && init.password && !init.firstLogin && !init.changed;
+  const initHint = showInit
+    ? `<div class="hint">首次使用，访问密码：<code>${String(init.password).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</code><br><span>登录成功后本提示不再显示；可在「设置」里修改密码。</span></div>`
+    : '';
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -245,10 +254,15 @@ function loginPage(err = '') {
     font-size:15px; font-weight:600; cursor:pointer; }
   button.submit:active { transform:translateY(1px); }
   .e { margin-top:12px; color:var(--err); font-size:13px; min-height:18px; }
+  .hint { margin:0 0 16px; padding:10px 12px; border:1px solid var(--line); border-radius:11px;
+    background:color-mix(in srgb, var(--accent) 12%, transparent); font-size:13px; color:var(--text); }
+  .hint code { font:600 13px/1.4 ui-monospace,Menlo,Consolas,monospace; letter-spacing:.4px; }
+  .hint span { display:block; margin-top:4px; color:var(--dim); font-size:12px; }
 </style></head><body>
 <form method="post" action="./auth">
   <h1>QQ 消息</h1>
   <p>请输入访问密码</p>
+  ${initHint}
   <label class="fld" id="fld">
     <input id="pass" type="password" name="pass" autocomplete="current-password" autofocus required>
     <button class="eye" id="eye" type="button" aria-label="显示密码" aria-pressed="false">
@@ -686,6 +700,8 @@ const server = http.createServer(async (req, res) => {
       return res.end(loginPage('密码不正确'));
     }
     log('登录成功', req.socket.remoteAddress);
+    // 首次成功登录后关掉登录页上的初始密码提示（密码本身仍留在数据卷文件里供「设置」查看）
+    try { fs.writeFileSync(FIRST_LOGIN_MARK, 'first login done\n', { mode: 0o600 }); } catch {}
     setCookie(req, res, newSession(), Math.floor(SESSION_TTL / 1000));
     res.writeHead(302, { Location: './', 'Cache-Control': 'no-store' });
     return res.end();
@@ -1073,5 +1089,5 @@ bootstrapAuth();
 ensureInitialPassword();
 revStart();
 server.listen(PORT, HOST, () => {
-  log('[qq-web] 已启动 ' + publicHint() + ' · 初始密码 ' + INIT_PASS_FILE + '（登录后在「设置」里改密，改密后自动删除）');
+  log('网页服务已就绪 ' + publicHint() + ' · 初始密码文件 ' + INIT_PASS_FILE + '（登录后在「设置」里改密，改密后自动删除）');
 });
