@@ -12,15 +12,11 @@
   var path = require('path');
 
   var DIR0 = process.env.NERONET_LOGIN_DIR || '/data/.neronet-login';
-  function toStdout(tag, msg) {
-    try { process.stdout.write(new Date().toISOString() + ' [' + tag + '] ' + String(msg) + '\n'); } catch (e) {}
-  }
   function earlyLog(msg) {
     try {
       fs.mkdirSync(DIR0, { recursive: true });
       fs.appendFileSync(path.join(DIR0, 'boot.log'), new Date().toISOString() + ' ' + msg + '\n');
     } catch (e) {}
-    toStdout('qq-agent', msg);
   }
   earlyLog('agent.js loaded type=' + (process.type || 'undefined') + ' pid=' + process.pid);
 
@@ -48,8 +44,6 @@
         var line = new Date().toISOString() + ' ' + String(msg).slice(0, 500) + '\n';
         fs.appendFileSync(LOG_FILE, line);
       } catch (e) {}
-      // 同时进容器标准输出，`docker logs` 里能看到登录过程的全部日志
-      toStdout('qq-agent', String(msg).slice(0, 500));
     }
 
     // 只用于比对 sid 是否一致，不输出原值

@@ -64,6 +64,22 @@ fi
 
 log "===== 以下为上游 NeroNet / QQ 的原始输出 ====="
 
+# 有些日志由进程写文件（登录代理、钩子异常、QQ 自身输出）。这里把它们转发到容器
+# 标准输出并加 [来源] 标签，`docker logs` 一份就能看全。
+# 用 tail 只读文件：转发进程即使退出也不影响 QQ 写自己的日志。
+DIR_LOGIN="$DATA_DIR/.neronet-login"
+follow() {
+  f="$1"; tag="$2"
+  mkdir -p "$(dirname "$f")" 2>/dev/null
+  [ -f "$f" ] || : > "$f" 2>/dev/null
+  ( tail -n 0 -F "$f" 2>/dev/null | sed -u "s|^|[$tag] |" ) &
+}
+follow "$DIR_LOGIN/agent.log" "qq-agent"
+follow "$DIR_LOGIN/boot.log" "qq-agent"
+follow "$DIR_LOGIN/hook-error.log" "qq-hook"
+follow "$DATA_DIR/bot/qq-output.log" "qq"
+log "已接管日志文件转发：$DIR_LOGIN/agent.log、boot.log、hook-error.log、$DATA_DIR/bot/qq-output.log"
+
 # 上游入口保持前台运行（PID 1），输出不再重定向到文件：信号与退出行为跟以前一致，
 # 日志直接进容器标准输出。
 exec /usr/local/bin/neronet-entrypoint "$@" 2>&1
