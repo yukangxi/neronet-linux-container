@@ -41,10 +41,10 @@ const MIME = {
 };
 
 // 运行日志统一写容器标准输出，`docker logs` / 面板「日志」可直接看到全部日志。
-// 密码一类的敏感值不经过这里：访问密码只在登录页面上显示，不写任何日志通道。
+// 统一格式为「ISO8601 时间 内容」，不加来源标签；首次启动的访问密码由入口脚本打印。
 const log = (...a) => {
   try {
-    process.stdout.write(new Date().toISOString() + ' [qq-web] ' + a.map(v => String(v)).join(' ') + '\n');
+    process.stdout.write(new Date().toISOString() + ' ' + a.map(v => String(v)).join(' ') + '\n');
   } catch {}
 };
 const maskUin = uin => { const s = String(uin || ''); return s.length <= 4 ? '***' : s.slice(0, 3) + '***' + s.slice(-2); };

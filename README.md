@@ -106,26 +106,34 @@ server {
 
 ## 日志
 
-容器日志只保留网页层日志，`docker logs` 看到的就是网页服务（含端口、就绪地址）的运行记录：
+`docker logs` 收全部运行日志，一个入口就能看全：
 
 ```bash
 docker logs -f --tail 200 neronet
 ```
 
-每行统一为「ISO8601 时间 `[qq-web]` 内容」，包括启动横幅、数据目录与端口、
-网页服务 pid、`网页服务已就绪 http://<宿主机IP>:<端口>/` 等。
+每行统一为「ISO8601 时间 内容」，不加任何来源标签，包括启动横幅、数据目录与端口、
+网页服务 pid 与就绪地址，以及上游 NeroNet / QQ 的原始输出。
 
-上游 NeroNet 与 QQ 进程的输出不进容器日志，改为写入数据卷 `/data/upstream.log`（每次启动覆盖）；
-登录代理日志 `/data/.neronet-login/agent.log`、钩子异常 `hook-error.log`、
-QQ 原始输出 `/data/bot/qq-output.log` 也仍在数据卷内，排查 QQ 启动或登录问题时在容器内查看。
+数据卷里由进程写文件的日志也一并转发进容器日志：登录代理 `.neronet-login/agent.log`、
+`boot.log`、钩子异常 `hook-error.log`、QQ 原始输出 `bot/qq-output.log`、
+`bot/logs/neronet-<日期>.log`、`bot/supervisor-*.out.log|*.err.log`、`qq-console.log`、
+`qq-web.log`、`xvfb.log`、`x11vnc.log`。原文件仍在数据卷内，需要时可直接查看。
 
-访问密码不进入日志：首次生成的密码只在网页登录页面上显示一次，登录成功后不再显示。
+**首次启动**会在日志里打印网页访问密码，第一次登录直接取用：
+
+```bash
+docker logs neronet | grep 访问密码
+```
+
+密码同时保存在 `/data/webui-initial-password.txt`（600），页面「设置」里可查看与修改，
+改过密码后该文件自动删除。
 
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `QQ_WEB_PASSWORD` | 空 | 首次启动时用来生成访问密码；不设则随机生成，首次显示在网页登录页面上（不写日志） |
+| `QQ_WEB_PASSWORD` | 空 | 首次启动时用来生成访问密码；不设则随机生成，并打印在首次容器日志里、同时写入 `/data/webui-initial-password.txt` |
 | `QQ_WEB_PORT` | `8080` | 网页服务端口 |
 | `QQ_TOKEN` | 空 | 覆盖 OneBot accessToken；默认自动读取 `/data/bot/config/onebot_<QQ号>.json` |
 | `QQ_OB_URL` | `http://127.0.0.1:3000` | 正向连接时网页调用的 OneBot HTTP 地址（页面里可改） |

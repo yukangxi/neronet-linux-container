@@ -59,14 +59,14 @@
 - **QQ 启动参数可追加**：新增可选环境变量 `NERONET_QQ_EXTRA_ARGS`（空格分隔），
   非空时追加到 QQ 启动参数末尾；默认不设，行为与之前完全一致。排查渲染、
   GPU 相关问题时不必重建镜像。
-- **容器日志只保留网页层**：`docker logs` 只输出网页服务（`neronet-web`）的日志，
-  统一为「ISO8601 时间 `[qq-web]` 内容」（启动横幅、数据目录与端口、网页服务 pid、就绪地址等）。
-  上游 NeroNet 与 QQ 的输出不再进容器日志，改为写入数据卷 `/data/upstream.log`（每次启动覆盖）；
-  登录代理 `/data/.neronet-login/agent.log`、钩子异常 `hook-error.log`、
-  QQ 原始输出 `/data/bot/qq-output.log` 仍在数据卷内，需要时在容器里查看。
-- **访问密码不再写日志**：首次生成的网页访问密码只在登录页面上显示（登录成功后提示消失），
-  不写 `docker logs` 或任何可被日志采集的通道；密码仍保存在
-  `/data/webui-initial-password.txt`（600），可在页面「设置」里查看、修改。
+- **容器日志收全量运行日志**：`docker logs` 输出本入口脚本、网页服务与上游 NeroNet / QQ
+  的原始输出，统一为「ISO8601 时间 内容」，不加任何来源标签；数据卷内由进程写文件的日志
+  （`.neronet-login/agent.log`、`boot.log`、`hook-error.log`、`bot/qq-output.log`、
+  `bot/logs/neronet-<日期>.log`、`bot/supervisor-*.out.log|*.err.log`、`qq-console.log`、`qq-web.log`、
+  `xvfb.log`、`x11vnc.log`）也转发进容器日志，一个入口就能排查全部环节。
+- **首次启动在日志里给出访问密码**：第一次启动时 `docker logs` 直接打印网页访问密码，
+  不必再翻数据目录；密码同时保存在 `/data/webui-initial-password.txt`（600），
+  页面「设置」可查看、修改，改过密码后该文件自动删除。
 
 ## 修复项
 
