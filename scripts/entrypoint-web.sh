@@ -2,9 +2,9 @@
 # 启动顺序：先在后台拉起网页服务，再把主进程交给 NeroNet 原有的入口，
 # 这样 QQ 与 NeroNet 的启动流程完全不变，网页只是多监听一个端口。
 #
-# 日志约定：网页服务、登录代理、上游 NeroNet / QQ 的输出全部写容器标准输出，
-# `docker logs`（面板「日志」）里能看到完整运行日志。
-# 自有日志统一为「ISO8601 时间 [来源] 内容」，并用分隔行区分上游输出段落。
+# 日志约定：容器日志（`docker logs` / 面板「日志」）只保留网页层日志，
+# 即本脚本与 /opt/neronet-web/server.mjs 的输出，统一为「ISO8601 时间 [qq-web] 内容」。
+# 上游 NeroNet / QQ 的输出不进容器日志，改为追加到数据目录下的 upstream.log，需要时在容器内查看。
 # 网页访问密码属于敏感信息，不写容器日志：首次生成的密码只在网页登录页面上显示，
 # 登录成功后不再显示，之后可在页面「设置」里查看或修改。
 set -u
@@ -62,24 +62,11 @@ else
   log "未找到 node，跳过网页服务（QQ 与 NeroNet 不受影响）"
 fi
 
-log "===== 以下为上游 NeroNet / QQ 的原始输出 ====="
+# 上游 NeroNet / QQ 的输出不再进容器日志：容器日志只保留网页层（[qq-web]）日志。
+# 上游输出改为写入数据目录 upstream.log，需要排查 QQ 启动问题时在容器内查看。
+UPSTREAM_LOG="$DATA_DIR/upstream.log"
+log "上游 NeroNet / QQ 输出写入 $UPSTREAM_LOG（不进容器日志）"
 
-# 有些日志由进程写文件（登录代理、钩子异常、QQ 自身输出）。这里把它们转发到容器
-# 标准输出并加 [来源] 标签，`docker logs` 一份就能看全。
-# 用 tail 只读文件：转发进程即使退出也不影响 QQ 写自己的日志。
-DIR_LOGIN="$DATA_DIR/.neronet-login"
-follow() {
-  f="$1"; tag="$2"
-  mkdir -p "$(dirname "$f")" 2>/dev/null
-  [ -f "$f" ] || : > "$f" 2>/dev/null
-  ( tail -n 0 -F "$f" 2>/dev/null | sed -u "s|^|[$tag] |" ) &
-}
-follow "$DIR_LOGIN/agent.log" "qq-agent"
-follow "$DIR_LOGIN/boot.log" "qq-agent"
-follow "$DIR_LOGIN/hook-error.log" "qq-hook"
-follow "$DATA_DIR/bot/qq-output.log" "qq"
-log "已接管日志文件转发：$DIR_LOGIN/agent.log、boot.log、hook-error.log、$DATA_DIR/bot/qq-output.log"
-
-# 上游入口保持前台运行（PID 1），输出不再重定向到文件：信号与退出行为跟以前一致，
-# 日志直接进容器标准输出。
-exec /usr/local/bin/neronet-entrypoint "$@" 2>&1
+# 上游入口保持前台运行（PID 1），信号与退出行为跟以前一致；
+# 只是标准输出/错误改为写入文件（每次启动覆盖，避免跨重启无限增长），不再混进 docker logs。
+exec /usr/local/bin/neronet-entrypoint "$@" > "$UPSTREAM_LOG" 2>&1
