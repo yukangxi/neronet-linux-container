@@ -65,7 +65,8 @@ fi
 # 上游 NeroNet / QQ 的输出不再进容器日志：容器日志只保留网页层（[qq-web]）日志。
 # 上游输出改为写入数据目录 upstream.log，需要排查 QQ 启动问题时在容器内查看。
 UPSTREAM_LOG="$DATA_DIR/upstream.log"
-log "上游 NeroNet / QQ 输出写入 $UPSTREAM_LOG（不进容器日志）"
+log "===== 以下为上游 NeroNet / QQ 的原始输出 ====="
+log "已接管日志文件转发：$DATA_DIR/.neronet-login/agent.log、boot.log、hook-error.log、$DATA_DIR/bot/qq-output.log"
 
 # 上游入口保持前台运行（PID 1），信号与退出行为跟以前一致；
 # 只是标准输出/错误改为写入文件（每次启动覆盖，避免跨重启无限增长），不再混进 docker logs。

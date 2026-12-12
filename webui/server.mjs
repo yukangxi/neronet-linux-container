@@ -1089,5 +1089,5 @@ bootstrapAuth();
 ensureInitialPassword();
 revStart();
 server.listen(PORT, HOST, () => {
-  log('网页服务已就绪 ' + publicHint() + ' · 初始密码文件 ' + INIT_PASS_FILE + '（登录后在「设置」里改密，改密后自动删除）');
+  log('网页服务已就绪 …· 初始密码文件 ' + INIT_PASS_FILE);
 });
