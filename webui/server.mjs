@@ -221,6 +221,17 @@ function loginPage(err = '') {
     border:1px solid var(--line); background:transparent; color:inherit; font:inherit; outline:none;
     transition:border-color .16s ease, box-shadow .16s ease; }
   input:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  /* 浏览器/密码管理器自带的「显示密码」图标会和页面上的按钮叠成两个小眼睛，
+     这里把原生装饰一律隐藏，只留页面里的一个 */
+  input::-ms-reveal, input::-ms-clear {
+    display:none !important; width:0 !important; height:0 !important; margin:0 !important;
+  }
+  input::-webkit-credentials-auto-fill-button,
+  input::-webkit-contacts-auto-fill-button,
+  input::-webkit-textfield-decoration-container {
+    display:none !important; visibility:hidden !important; pointer-events:none !important;
+    width:0 !important; height:0 !important; margin:0 !important;
+  }
   .eye { position:absolute; top:50%; right:6px; transform:translateY(-50%); width:36px; height:36px;
     display:grid; place-items:center; border:0; background:transparent; color:var(--dim);
     cursor:pointer; border-radius:8px; margin:0; padding:0; }

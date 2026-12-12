@@ -52,6 +52,13 @@ COPY scripts/entrypoint-web.sh /usr/local/bin/neronet-web-entry
 RUN chmod 755 /usr/local/bin/neronet-web-entry \
  && chmod -R a+rX /opt/neronet-web
 
+# 可选：给 QQ 追加启动参数。上游入口写死 qqArguments 只有 --no-sandbox，
+# 这里允许用环境变量 NERONET_QQ_EXTRA_ARGS 追加（空格分隔），默认行为不变。
+# 例如在 QEMU 里模拟 arm64 时 QQ 的 GPU 子进程起不来，需要：
+#   NERONET_QQ_EXTRA_ARGS="--no-zygote --in-process-gpu --disable-dev-shm-usage"
+RUN sed -i 's@qqArguments:\["--no-sandbox"\]@qqArguments:["--no-sandbox",...(process.env.NERONET_QQ_EXTRA_ARGS??"").split(" ").filter(Boolean)]@' /usr/local/bin/neronet-entrypoint \
+ && grep -q NERONET_QQ_EXTRA_ARGS /usr/local/bin/neronet-entrypoint
+
 USER neronet
 
 EXPOSE 8080 5099 3000 3001 5900

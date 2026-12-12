@@ -13,16 +13,16 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 | 项 | 内容 |
 | --- | --- |
 | 上游项目 | <https://github.com/RinkaSK/NeroNet> |
-| 镜像地址 | `ghcr.io/yukangxi/neronet-linux-container:2.2.2`（`:latest` 指向最新版本） |
+| 镜像地址 | amd64（含 `:latest`）：`ghcr.io/yukangxi/neronet-linux-container:2.2.2`<br>arm64：`ghcr.io/yukangxi/neronet-linux-container:2.2.2-arm64` |
 | 版本说明 | 每个版本一份更新记录，见下方「版本更新记录」 |
-| 支持平台 | `linux/amd64` |
+| 支持平台 | `linux/amd64`、`linux/arm64`（arm64 镜像需在真实 arm64 机器上运行，见「已知限制」） |
 | 许可证 | PolyForm Noncommercial License 1.0.0，**仅限非商业用途**，详见下文「许可与合规」 |
 
 ## 版本更新记录
 
 | 版本 | 主要变化 | 更新说明 |
 | --- | --- | --- |
-| 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启 | [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md) |
+| 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启；**新增 `linux/arm64` 镜像** | [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md) |
 | 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [CHANGELOG-2.2.0.md](CHANGELOG-2.2.0.md) |
 | 2.1.2 | 首个公开版本：NeroNet v2.1.2 + QQ + 虚拟显示一体化，网页扫码登录 | [CHANGELOG-2.1.2.md](CHANGELOG-2.1.2.md) |
 
@@ -116,6 +116,7 @@ server {
 | `QQ_OB_REVERSE_PORT` | `3002` | 反向连接时的监听端口（页面里可改） |
 | `QQ_OB_CONFIG` | `/data/qq-web-onebot.json` | 连接方式配置文件 |
 | `NERONET_VNC` | `1` | 设为 `0` 不启动 VNC |
+| `NERONET_QQ_EXTRA_ARGS` | 空 | 追加给 QQ 进程的启动参数（空格分隔），默认不追加；排查渲染问题时使用 |
 
 ## 网页的 QQ 连接方式（正向 / 反向）
 
@@ -142,14 +143,16 @@ server {
 
 ## 从源码构建
 
-基础镜像含 QQ 客户端，**许可不允许再分发**，所以本仓库不提供基础镜像，只提供叠加层。构建步骤：
+基础镜像含 QQ 客户端，**许可不允许再分发**，所以本仓库不提供基础镜像，只提供叠加层。
+amd64 与 arm64 是两个独立镜像，各自用**对应架构**的基础镜像叠加：
 
 ```bash
 # 1. 取上游对应版本的 Docker 构建文件（https://github.com/RinkaSK/NeroNet/releases）
-#    解压 NeroNet-<版本>-docker.zip 后按其中的说明构建出基础镜像；标签自定，建议与上游标签区分
+#    amd64：NeroNet-<版本>-docker.zip；arm64：NeroNet-<版本>-linux-arm64-with-node
+#    把对应架构的 qq.deb 放进构建目录后，按其中的说明构建出基础镜像；标签自定
 docker build -t neronet:base ./NeroNet-<版本>-docker
 
-# 2. 用本仓库的叠加层构建
+# 2. 用本仓库的叠加层构建（amd64）
 git clone https://github.com/yukangxi/neronet-linux-container.git
 cd neronet-linux-container
 docker build --build-arg BASE_IMAGE=neronet:base -t neronet:local .
@@ -159,6 +162,15 @@ docker build --build-arg BASE_IMAGE=neronet:base -t neronet:local .
 
 ```bash
 BASE_IMAGE=neronet:base ./scripts/build.sh
+```
+
+arm64 镜像同一份 `Dockerfile` 构建，只是基础镜像换成 arm64：
+
+```bash
+# 在真实 arm64 机器上；x86 宿主可用 buildx + qemu 模拟（镜像可构建，但 QQ 无法运行）
+docker buildx build --platform linux/arm64 \
+  --build-arg BASE_IMAGE=neronet:arm64-base \
+  -t neronet:local-arm64 --load .
 ```
 
 ## 目录结构
@@ -195,7 +207,9 @@ BASE_IMAGE=neronet:base ./scripts/build.sh
 
 ## 已知限制
 
-- 仅构建了 `linux/amd64`；ARM64 需自行用上游 ARM64 基础镜像构建。
+- 已提供 `linux/amd64` 与 `linux/arm64` 两个镜像；**arm64 镜像需在真实 arm64 机器上运行**，
+  在 x86 宿主用 qemu 模拟时镜像可构建、网页可访问，但 QQ 无法启动（缺 `ptrace`、GPU 进程失败、
+  组件按进程内存映射校验构建标识必然不匹配），登录请在 arm64 设备上验证。
 - 只覆盖登录环节：协议端配置、OneBot 接入、与 AstrBot 等客户端对接仍在上游控制台（5099）完成，本镜像未做任何简化或替代。
 - 容器内 OneBot 默认监听容器内网卡，未登录前网页会提示「暂时连不上 QQ」，登录成功后自动恢复。
 - 上游版本更新后需要重新基于新版基础镜像构建，本镜像不会自动跟随。
