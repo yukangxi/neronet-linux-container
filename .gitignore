@@ -5,3 +5,15 @@ qq-web-auth.json
 .env
 *.bak-*
 node_modules/
+
+# Local QQ installers, deployment data and credentials.
+*.deb
+.env.*
+!.env.example
+/data/
+/qq-cache/
+/artifacts/runtime-source/
+
+# Host-specific Docker cleanup snapshots may contain local paths, IDs, and PIDs.
+/artifacts/image-cleanup-result.json
+/artifacts/image-cleanup-service-snapshot.json

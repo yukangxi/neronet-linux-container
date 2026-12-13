@@ -1,0 +1,89 @@
+{
+  "validatedAt": "2026-12-13T11:15:42+08:00",
+  "platform": "linux/amd64",
+  "image": {
+    "tags": [
+      "neronet:2.3.0linux-amd"
+    ],
+    "previousTags": [
+      "neronet:2.3.0-runtime-qq",
+      "neronet:2.3.0-runtime-qq-novnc"
+    ],
+    "id": "sha256:42945220daceed746b83f8b7765d37ed1983c4fec909cf3ef9feb2b25a6c9466",
+    "dockerInspectSizeBytes": 1076020351,
+    "layers": 17
+  },
+  "baseline": {
+    "imageId": "sha256:00f1f0f28ec3d0a0a984351d91a988a3faab7bd85d143867a4763be57ba0bc90",
+    "dockerInspectSizeBytes": 1147160826,
+    "layers": 18
+  },
+  "reduction": {
+    "bytes": 71140475,
+    "percent": 6.201438663840845
+  },
+  "node": {
+    "version": "v24.22.1",
+    "bytes": 108704560,
+    "strip": "--strip-unneeded",
+    "upstreamSha256": "e32e2d16081cf644f88392934288086e7662529d0d43277c34f7aad2207cfafb",
+    "sha256": "0f0e1bcab07c8872ee885c925528e38e3f8efe9d9e2a82b10794596e389949e9",
+    "checksumManifestLinesChanged": 1
+  },
+  "validation": {
+    "regressionTests": {
+      "passed": 23,
+      "failed": 0
+    },
+    "buildSucceeded": true,
+    "webAssetsReadableAsUid1000": true,
+    "upstreamIntegrityAfterMigration": {
+      "passed": true,
+      "nativeBuildMatched": true,
+      "controlAbi": 9
+    },
+    "isolatedContainer": {
+      "rootFilesystemReadOnly": true,
+      "network": "none",
+      "publishedPorts": [],
+      "health": "healthy",
+      "runtimeUid": 1000,
+      "realQQRunning": true,
+      "nativeBindingLoaded": true,
+      "loginAgentReachable": true,
+      "qqLoggedIn": false
+    },
+    "vnc": {
+      "packagesAbsent": true,
+      "portsClosed": [
+        5900,
+        6080
+      ],
+      "desktopRoutesStatus": 404,
+      "legacyEnvironmentDoesNotEnable": true,
+      "passwordAndLogFilesAbsent": true
+    },
+    "media": {
+      "mp3Encode": true,
+      "pcmDecode": true,
+      "mpeg4Encode": true,
+      "jpegCover": true,
+      "x11Capture": true,
+      "qrEncodeDecode": true,
+      "chineseFont": "Noto Sans CJK SC Regular"
+    },
+    "cleanup": {
+      "temporaryContainerExitCode": 0,
+      "temporaryQQVolumeRemoved": true,
+      "productionNeroNetContainersHealthy": 2
+    }
+  },
+  "notTested": [
+    "QQ account login and real messaging",
+    "network QQ CDN download",
+    "arm64 hardware",
+    "hardware media encoding"
+  ],
+  "publishedToRegistry": false,
+  "productionContainersRecreated": false
+}

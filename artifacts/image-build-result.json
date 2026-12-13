@@ -1,0 +1,44 @@
+{
+  "validatedAt": "2026-12-13",
+  "upstreamVersion": "2.3.0",
+  "imageTagFormat": "neronet:<version>-linux-<architecture>",
+  "images": [
+    {
+      "tag": "neronet:2.3.0-linux-amd64",
+      "id": "sha256:a874096c62e0f0606b2566c9fb01b05ecb1408abdff2cb6fc6f40c40d9184694",
+      "platform": "linux/amd64",
+      "sizeBytes": 1076075195,
+      "build": "passed",
+      "webAssetsReadableAsUid1000": true,
+      "nativeIntegrity": { "passed": true, "nativeBuildMatched": true, "controlAbi": 9 },
+      "vncPackagesAndEntrypointAbsent": true
+    },
+    {
+      "tag": "neronet:2.3.0-linux-arm64",
+      "id": "sha256:6f67513cd46515421ed7fee4828ddcb918ab47cec953ecc57011b367fc154b87",
+      "platform": "linux/arm64",
+      "sizeBytes": 1088706596,
+      "build": "passed",
+      "webAssetsReadableAsUid1000": true,
+      "nativeIntegrity": { "passed": true, "nativeBuildMatched": true, "controlAbi": 9 },
+      "vncPackagesAndEntrypointAbsent": true,
+      "executionMode": "QEMU validation on amd64 host; hardware QQ login not tested"
+    }
+  ],
+  "tests": {
+    "nodeTests": { "passed": 32, "failed": 0 },
+    "browserMockTests": { "passed": 27, "failed": 0, "pageErrors": 0 }
+  },
+  "ghcrPublished": true,
+  "ghcr": {
+    "repository": "ghcr.io/yukangxi/neronet-linux-container",
+    "tag": "2.3.0",
+    "aliasesAtPublication": ["latest"],
+    "indexDigest": "sha256:ac5d9f32d256b6ec56ebfebcf32b050469a7e7c170b3ae70bc0b57d77ac1a522",
+    "platformTags": {
+      "linux/amd64": "2.3.0-linux-amd64",
+      "linux/arm64": "2.3.0-linux-arm64"
+    }
+  },
+  "productionContainersRecreated": false
+}

@@ -1,0 +1,449 @@
+{
+  "at": "2026-12-13T07:01:45.834Z",
+  "browser": "Chromium 159 / Playwright",
+  "allPassed": true,
+  "passed": 27,
+  "failed": 0,
+  "pageErrors": [],
+  "assetBytes": {
+    "index.html": 27378,
+    "app.js": 58351,
+    "login.js": 37695,
+    "styles.css": 47520,
+    "logo.svg": 231
+  },
+  "safety": "All requests intercepted; local assets and in-memory mock API/media/CAPTCHA only. No production QQ calls or messages.",
+  "results": [
+    {
+      "name": "layout-375-light",
+      "ok": true,
+      "ms": 1283,
+      "details": {
+        "width": 375,
+        "theme": "light",
+        "layout": "full-screen list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-375-dark",
+      "ok": true,
+      "ms": 984,
+      "details": {
+        "width": 375,
+        "theme": "dark",
+        "layout": "full-screen list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-768-light",
+      "ok": true,
+      "ms": 1067,
+      "details": {
+        "width": 768,
+        "theme": "light",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-768-dark",
+      "ok": true,
+      "ms": 1078,
+      "details": {
+        "width": 768,
+        "theme": "dark",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-1280-light",
+      "ok": true,
+      "ms": 1488,
+      "details": {
+        "width": 1280,
+        "theme": "light",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-1280-dark",
+      "ok": true,
+      "ms": 1264,
+      "details": {
+        "width": 1280,
+        "theme": "dark",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-1920-light",
+      "ok": true,
+      "ms": 1284,
+      "details": {
+        "width": 1920,
+        "theme": "light",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "layout-1920-dark",
+      "ok": true,
+      "ms": 1210,
+      "details": {
+        "width": 1920,
+        "theme": "dark",
+        "layout": "rail/list/chat",
+        "settingsPage": true,
+        "settingsReads": "GET"
+      }
+    },
+    {
+      "name": "manual-theme-persistence-and-reduced-motion",
+      "ok": true,
+      "ms": 1160,
+      "details": {
+        "animation": "none",
+        "transition": "0s"
+      }
+    },
+    {
+      "name": "mobile-navigation-recent-search-and-settings",
+      "ok": true,
+      "ms": 744,
+      "details": {
+        "fullPageSwitch": true,
+        "browserRecent": true,
+        "friendSearch": true,
+        "settingsPage": true
+      }
+    },
+    {
+      "name": "incremental-history-scroll-and-safe-text-send",
+      "ok": true,
+      "ms": 639,
+      "details": {
+        "preservedNode": true,
+        "sends": 1,
+        "scrollTop": 100
+      }
+    },
+    {
+      "name": "history-reply-retract-read-and-image-preview",
+      "ok": true,
+      "ms": 2617,
+      "details": {
+        "pagination": true,
+        "reply": true,
+        "base64Image": true,
+        "explicitRead": true,
+        "retract": true,
+        "max4MiB": true
+      }
+    },
+    {
+      "name": "media-rendering-files-faces-audio-video-forward",
+      "ok": true,
+      "ms": 1323,
+      "details": {
+        "images": 3,
+        "fileNameSizeDownload": true,
+        "qqFace": true,
+        "unknownFaceFallback": true,
+        "audioControl": true,
+        "videoControl": true,
+        "forward": true,
+        "noRealSend": true
+      }
+    },
+    {
+      "name": "media-mobile-and-url-protocol-rejection",
+      "ok": true,
+      "ms": 517,
+      "details": {
+        "file": "",
+        "script": "",
+        "html": "",
+        "credentials": "",
+        "good": "https://media.test/photo.jpg"
+      }
+    },
+    {
+      "name": "protocol-settings-tls-webhooks-satori",
+      "ok": true,
+      "ms": 2273,
+      "details": {
+        "writes": 4
+      }
+    },
+    {
+      "name": "settings-save-methods-secrets-and-confirm-focus",
+      "ok": true,
+      "ms": 2184,
+      "details": {
+        "readGET": true,
+        "writePOST": true,
+        "passwordConfirm": true,
+        "portConfirm": true,
+        "secretClear": true
+      }
+    },
+    {
+      "name": "login-375-light",
+      "ok": true,
+      "ms": 1439,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-375-dark",
+      "ok": true,
+      "ms": 1472,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-768-light",
+      "ok": true,
+      "ms": 1510,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-768-dark",
+      "ok": true,
+      "ms": 1457,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-1280-light",
+      "ok": true,
+      "ms": 1590,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-1280-dark",
+      "ok": true,
+      "ms": 1648,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-1920-light",
+      "ok": true,
+      "ms": 1733,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "login-1920-dark",
+      "ok": true,
+      "ms": 1623,
+      "details": {
+        "md5Only": true,
+        "phone": true,
+        "quick": true
+      }
+    },
+    {
+      "name": "captcha-user-triggered-and-phone-dialog-focus",
+      "ok": true,
+      "ms": 944,
+      "details": {
+        "sdkOnlyOnClick": true,
+        "proofFields": [
+          "uin",
+          "passwordMd5",
+          "step",
+          "proofWaterSig",
+          "proofWaterRand",
+          "proofWaterSid"
+        ],
+        "focusTrap": true
+      }
+    },
+    {
+      "name": "capability-fallback-empty-error-and-skeleton",
+      "ok": true,
+      "ms": 848,
+      "details": {
+        "unknownCapabilitiesSafe": true,
+        "basicChatAllowed": true,
+        "retry": true,
+        "skeleton": true,
+        "empty": true
+      }
+    },
+    {
+      "name": "contrast-assets-and-dom-integrity",
+      "ok": true,
+      "ms": 663,
+      "details": {
+        "ratios": [
+          {
+            "theme": "light",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 14.09
+          },
+          {
+            "theme": "light",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 5.57
+          },
+          {
+            "theme": "light",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 5.09
+          },
+          {
+            "theme": "light",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 5.42
+          },
+          {
+            "theme": "light",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 7.17
+          },
+          {
+            "theme": "light",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 7.69
+          },
+          {
+            "theme": "light",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 12.3
+          },
+          {
+            "theme": "light",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 5.55
+          },
+          {
+            "theme": "light",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 6.16
+          },
+          {
+            "theme": "light",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 5.44
+          },
+          {
+            "theme": "dark",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 13.33
+          },
+          {
+            "theme": "dark",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 7.83
+          },
+          {
+            "theme": "dark",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 6.8
+          },
+          {
+            "theme": "dark",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 8.62
+          },
+          {
+            "theme": "dark",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 8.63
+          },
+          {
+            "theme": "dark",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 7.76
+          },
+          {
+            "theme": "dark",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 9.5
+          },
+          {
+            "theme": "dark",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 8.1
+          },
+          {
+            "theme": "dark",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 9.2
+          },
+          {
+            "theme": "dark",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 9.12
+          }
+        ],
+        "assetBytes": {
+          "index.html": 27378,
+          "app.js": 58351,
+          "login.js": 37695,
+          "styles.css": 47520,
+          "logo.svg": 231
+        }
+      }
+    }
+  ]
+}

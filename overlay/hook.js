@@ -15,4 +15,15 @@ try {
 try {
   if (process.env.NERONET_PROBE === '1') require('/opt/neronet-probe/probe.js');
 } catch (e) { report(e); }
-require('./application.asar/app_launcher/index.js');
+var originalMain = './application.asar/app_launcher/index.js';
+try {
+  var fs = require('fs');
+  var path = require('path');
+  var entryFile = path.join(__dirname, '.neronet-original-main.json');
+  var entry = JSON.parse(fs.readFileSync(entryFile, 'utf8'));
+  if (typeof entry.main === 'string' && entry.main && !path.isAbsolute(entry.main) &&
+      !entry.main.split(/[\\/]/).some(function (part) { return part === '..' || part === ''; })) {
+    originalMain = entry.main;
+  }
+} catch (e) {}
+require(require('path').resolve(__dirname, originalMain));

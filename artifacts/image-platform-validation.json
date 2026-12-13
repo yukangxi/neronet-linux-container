@@ -1,0 +1,78 @@
+{
+  "validatedAt": "2026-12-13T04:16:53.098Z",
+  "hostPlatform": "linux/x64",
+  "upstream": {
+    "version": "2.3.0",
+    "releaseUrl": "https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.0"
+  },
+  "images": [
+    {
+      "tag": "neronet:2.3.0linux-amd",
+      "id": "sha256:42945220daceed746b83f8b7765d37ed1983c4fec909cf3ef9feb2b25a6c9466",
+      "platform": "linux/amd64",
+      "sizeBytes": 1076020351,
+      "checks": {
+        "version": "2.3.0",
+        "architecture": "amd64",
+        "nodeVersion": "v24.22.1",
+        "archiveSha256": "af678923d90f5576f4900e2bf3267156c5fa753282c037fb5730e854ab572f8e",
+        "nodeSha256": "0f0e1bcab07c8872ee885c925528e38e3f8efe9d9e2a82b10794596e389949e9",
+        "upstreamChecksumsPreserved": true,
+        "noVncPackages": true,
+        "noVncEntrypoint": true,
+        "qqInstalledAtRuntime": true,
+        "webAssetsReadableAsUid1000": true,
+        "nativeMigration": {
+          "version": "2.3.0",
+          "controlAbi": 9,
+          "manifestSha256": "fdf96553694c8531774d1ac7bd98eefa6cfaa3ea26c043bcaa91fa024520e504",
+          "copied": 7
+        },
+        "upstreamIntegrity": {
+          "passed": true,
+          "nativeBuildMatched": true
+        },
+        "ffmpeg": "ffmpeg version n8.1.4-20261202 Copyright (c) 2000-2026 the FFmpeg developers",
+        "network": "none",
+        "readOnlyRootFilesystem": true,
+        "productionVolumesMounted": false,
+        "hardwareQQTested": false
+      }
+    },
+    {
+      "tag": "neronet:2.3.0linux-arm",
+      "id": "sha256:a7f1d936cad787ad60666568d086aef2e62e8065e5a2981b062e4ec38abbb96d",
+      "platform": "linux/arm64",
+      "sizeBytes": 1088651753,
+      "checks": {
+        "version": "2.3.0",
+        "architecture": "arm64",
+        "nodeVersion": "v24.22.1",
+        "archiveSha256": "4050c58f72f29d5b3e8436e15bf843f3b1667dcb121b8920fc64232a28db59b3",
+        "nodeSha256": "56a095068201a3dc0e32f8bc956344a9c00a5f207e9fcf62a0f6fb823d80b37a",
+        "upstreamChecksumsPreserved": true,
+        "noVncPackages": true,
+        "noVncEntrypoint": true,
+        "qqInstalledAtRuntime": true,
+        "webAssetsReadableAsUid1000": true,
+        "nativeMigration": {
+          "version": "2.3.0",
+          "controlAbi": 9,
+          "manifestSha256": "af984f965e2c4c375fc9d932c63e58d9f5a6df86cdd492b9ded245767edc48a7",
+          "copied": 7
+        },
+        "upstreamIntegrity": {
+          "passed": true,
+          "nativeBuildMatched": true
+        },
+        "ffmpeg": "ffmpeg version n8.1.4-20261202 Copyright (c) 2000-2026 the FFmpeg developers",
+        "network": "none",
+        "readOnlyRootFilesystem": true,
+        "productionVolumesMounted": false,
+        "hardwareQQTested": false
+      }
+    }
+  ],
+  "arm64ValidationMode": "QEMU on amd64; QQ hardware login not tested",
+  "allPassed": true
+}

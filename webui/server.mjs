@@ -1,13 +1,22 @@
 // NeroNet Linux 容器内置网页服务（单实例版）
-// 在容器内直接提供：扫码/聊天页面、OneBot 11 转发、QQ 登录代理转发。
-// 不依赖 docker 命令，也不读写宿主路径；只连容器内的 127.0.0.1:3000 与登录代理的 unix socket。
+// 在容器内直接提供：扫码/聊天页面、OneBot 11/12 与 Satori 消息连接、QQ 登录代理转发。
+// 不依赖 docker 命令，也不读写宿主路径；默认连接本地机器人和登录代理。
 import http from 'node:http';
-import https from 'node:https';
+import { config, connection } from './bot-connection.mjs';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { renderAccessPage } from './access-page.mjs';
+import { createFaceLoader } from './face-media.mjs';
+import { createLocalMedia } from './local-media.mjs';
+
+const VERSION_FILE = process.env.NERONET_BUILD_INFO || '/opt/neronet/NeroNet/build-info.json';
+const NATIVE_STATUS_URL = process.env.NERONET_STATUS_URL || 'http://127.0.0.1:5100/';
+const MAX_API_BYTES = 8 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 192;
+
 
 // 监听端口：环境变量给默认值，登录后可在「设置」里改，结果持久化到数据卷，
 // 下次启动优先读配置文件。改端口不会改变 docker 的端口映射，需同步调整。
@@ -193,110 +202,10 @@ function setCookie(req, res, value, maxAge, path) {
   const p = path || (String(req.headers['x-forwarded-prefix'] || '').trim() || '/');
   res.setHeader('Set-Cookie', COOKIE + '=' + value + '; Path=' + p + '; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (secure ? '; Secure' : ''));
 }
-function loginPage(err = '') {
-  // 初始访问密码只在登录页面上出示一次：登录成功后写 FIRST_LOGIN_MARK，提示即消失。
-  // 密码不进 docker logs、不写任何可被采集的日志通道。
+function loginPage(error = '') {
   const init = initialPassInfo();
-  const showInit = init.exists && init.password && !init.firstLogin && !init.changed;
-  const initHint = showInit
-    ? `<div class="hint">首次使用，访问密码：<code>${String(init.password).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</code><br><span>登录成功后本提示不再显示；可在「设置」里修改密码。</span></div>`
-    : '';
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="color-scheme" content="dark light">
-<title>QQ 消息</title>
-<style>
-  :root {
-    --bg:#0f1218; --bg2:#151a23; --panel:#1b2129; --line:#2c333e;
-    --text:#e8eef7; --dim:#98a2b3; --accent:#4b8bf5; --accent2:#7c5cff; --err:#ff6b6b;
-  }
-  @media (prefers-color-scheme: light) {
-    :root { --bg:#eef2f8; --bg2:#f8fafc; --panel:#ffffff; --line:#dbe1ea;
-      --text:#1f2937; --dim:#667085; --accent:#2f6fe4; --accent2:#6d5cff; --err:#c8353a; }
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
-    background:radial-gradient(60% 50% at 20% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
-               radial-gradient(50% 45% at 90% 100%, color-mix(in srgb, var(--accent2) 20%, transparent), transparent 70%),
-               linear-gradient(180deg, var(--bg), var(--bg2));
-    color:var(--text); font:15px/1.55 -apple-system,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif; }
-  form { width:min(100%,380px); background:var(--panel); border:1px solid var(--line);
-    border-radius:18px; padding:28px 24px; box-shadow:0 18px 50px rgba(8,12,20,.28); }
-  h1 { margin:0 0 6px; font-size:18px; letter-spacing:.2px; }
-  p { margin:0 0 20px; color:var(--dim); font-size:13px; }
-  .fld { position:relative; display:block; }
-  input { width:100%; min-height:46px; padding:0 46px 0 13px; border-radius:11px;
-    border:1px solid var(--line); background:transparent; color:inherit; font:inherit; outline:none;
-    transition:border-color .16s ease, box-shadow .16s ease; }
-  input:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-  /* 浏览器/密码管理器自带的「显示密码」图标会和页面上的按钮叠成两个小眼睛，
-     这里把原生装饰一律隐藏，只留页面里的一个 */
-  input::-ms-reveal, input::-ms-clear {
-    display:none !important; width:0 !important; height:0 !important; margin:0 !important;
-  }
-  input::-webkit-credentials-auto-fill-button,
-  input::-webkit-contacts-auto-fill-button,
-  input::-webkit-textfield-decoration-container {
-    display:none !important; visibility:hidden !important; pointer-events:none !important;
-    width:0 !important; height:0 !important; margin:0 !important;
-  }
-  .eye { position:absolute; top:50%; right:6px; transform:translateY(-50%); width:36px; height:36px;
-    display:grid; place-items:center; border:0; background:transparent; color:var(--dim);
-    cursor:pointer; border-radius:8px; margin:0; padding:0; }
-  .eye:hover { color:var(--text); }
-  .eye svg { width:19px; height:19px; }
-  .eye .off { display:none; }
-  .fld.reveal .eye .on { display:none; }
-  .fld.reveal .eye .off { display:block; }
-  button.submit { margin-top:18px; width:100%; min-height:46px; border:0; border-radius:11px;
-    background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff;
-    font-size:15px; font-weight:600; cursor:pointer; }
-  button.submit:active { transform:translateY(1px); }
-  .e { margin-top:12px; color:var(--err); font-size:13px; min-height:18px; }
-  .hint { margin:0 0 16px; padding:10px 12px; border:1px solid var(--line); border-radius:11px;
-    background:color-mix(in srgb, var(--accent) 12%, transparent); font-size:13px; color:var(--text); }
-  .hint code { font:600 13px/1.4 ui-monospace,Menlo,Consolas,monospace; letter-spacing:.4px; }
-  .hint span { display:block; margin-top:4px; color:var(--dim); font-size:12px; }
-</style></head><body>
-<form method="post" action="./auth">
-  <h1>QQ 消息</h1>
-  <p>请输入访问密码</p>
-  ${initHint}
-  <label class="fld" id="fld">
-    <input id="pass" type="password" name="pass" autocomplete="current-password" autofocus required>
-    <button class="eye" id="eye" type="button" aria-label="显示密码" aria-pressed="false">
-      <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
-      <svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.9 9.9 0 0 1 12 6c6.4 0 10 6 10 6a17 17 0 0 1-3 3.6"/><path d="M6.3 7.8A17 17 0 0 0 2 12s3.6 6 10 6c1.4 0 2.6-.3 3.7-.7"/></svg>
-    </button>
-  </label>
-  <button class="submit" type="submit">进入</button>
-  <div class="e">${err}</div>
-</form>
-<script>
-/* 小眼睛：只切 input.type，不改 DOM 结构，失焦、点击别处、密码管理器自动填充后都不消失 */
-(function () {
-  var fld = document.getElementById('fld');
-  var inp = document.getElementById('pass');
-  var btn = document.getElementById('eye');
-  if (!fld || !inp || !btn) return;
-  function paint() {
-    var show = inp.type === 'text';
-    fld.classList.toggle('reveal', show);
-    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-    btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
-  }
-  btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-  btn.addEventListener('click', function () {
-    inp.type = inp.type === 'password' ? 'text' : 'password';
-    paint();
-    try { inp.focus({ preventScroll: true }); } catch (e) { inp.focus(); }
-    var n = inp.value.length; try { inp.setSelectionRange(n, n); } catch (e) {}
-  });
-  inp.addEventListener('input', paint);
-  paint();
-})();
-</script></body></html>`;
+  const initialPassword = init.exists && init.password && !init.firstLogin && !init.changed ? init.password : '';
+  return renderAccessPage({ error, initialPassword });
 }
 
 /* ---------------- OneBot ---------------- */
@@ -317,236 +226,97 @@ function onebotToken() {
   return tok;
 }
 
-function onebot(action, body) {
-  return obCfg().mode === 'reverse' ? onebotReverse(action, body) : onebotForward(action, body);
-}
-
-/* ---------------- OneBot 连接方式（正向 HTTP / 反向 WebSocket） ----------------
- * 正向：网页服务主动调用 QQ 侧 OneBot 的 HTTP 接口（默认 127.0.0.1:3000）。
- * 反向：网页服务自己开一个 WebSocket 服务端，等 QQ 侧 OneBot 以「反向 WS」连进来，
- *       动作请求与结果都走这条连接，适合 QQ 与服务不在同一网络的情况。
- * 配置写在数据目录，页面「设置」里可切换，改完立即生效（监听端口会跟着重建）。
- */
-const obDefaults = () => ({
-  mode: 'forward',
-  forwardUrl: String(process.env.QQ_OB_URL || 'http://127.0.0.1:3000'),
-  forwardToken: '',
-  reverseHost: String(process.env.QQ_OB_REVERSE_HOST || '127.0.0.1'),
-  reversePort: Number(process.env.QQ_OB_REVERSE_PORT || 3002),
-  reverseToken: ''
-});
-
-let obCache;
-function obCfg() {
-  if (obCache) return obCache;
-  let c = obDefaults();
+let settings, bot, configError = '', switching = false;
+async function bootConnection() {
   try {
-    const j = JSON.parse(fs.readFileSync(OB_CFG_FILE, 'utf8'));
-    if (j && typeof j === 'object') c = Object.assign(c, j);
-  } catch {}
-  if (c.mode !== 'forward' && c.mode !== 'reverse') c.mode = 'forward';
-  c.reversePort = Number(c.reversePort) || 3002;
-  obCache = c;
-  return c;
+    settings = config(readObject(OB_CFG_FILE) || {});
+    bot = connection(settings, publishEvent, onebotToken);
+    await bot.start();
+  } catch (err) {
+    configError = err.message;
+    log('消息连接未启动', configError);
+    settings ??= config({ forwardUrl: 'http://127.0.0.1:3000', reverseHost: '127.0.0.1', reversePort: 3002 });
+  }
 }
-
-function obSave(next) {
-  fs.mkdirSync(path.dirname(OB_CFG_FILE), { recursive: true });
-  fs.writeFileSync(OB_CFG_FILE, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
-  obCache = next;
-}
-
-function onebotForward(action, body) {
-  const cfg = obCfg();
-  return new Promise(resolve => {
-    let u;
-    try { u = new URL(cfg.forwardUrl); } catch { return resolve({ status: 0, error: 'forward-url-invalid' }); }
-    const payload = body || '{}';
-    const tok = String(cfg.forwardToken || '') || onebotToken();
-    const base = String(u.pathname || '/').replace(/\/+$/, '');
-    const mod = u.protocol === 'https:' ? https : http;
-    const q = mod.request({
-      host: u.hostname,
-      port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80),
-      path: base + '/' + action,
-      method: 'POST',
-      headers: Object.assign({
-        'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload)
-      }, tok ? { Authorization: 'Bearer ' + tok } : {})
-    }, r => {
-      let out = '';
-      r.setEncoding('utf8');
-      r.on('data', d => { out += d; if (out.length > 4194304) r.destroy(); });
-      r.on('end', () => resolve({ status: r.statusCode || 0, text: out }));
-    });
-    q.on('error', e => resolve({ status: 0, error: e.message }));
-    q.setTimeout(20000, () => { q.destroy(); resolve({ status: 0, error: 'onebot-timeout' }); });
-    q.end(payload);
-  });
-}
-
-/* ---- 反向 WebSocket：最小可用的服务端实现（只处理文本帧，够 OneBot 用） ---- */
-const rev = { server: null, sock: null, client: '', since: 0, listening: false, lastError: '', seq: 0, pending: new Map() };
-
-const wsAccept = key => crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-
-function wsEncode(payload, opcode) {
-  const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
-  const n = buf.length, op = opcode || 0x1;
-  let head;
-  if (n < 126) head = Buffer.from([0x80 | op, n]);
-  else if (n < 65536) { head = Buffer.alloc(4); head[0] = 0x80 | op; head[1] = 126; head.writeUInt16BE(n, 2); }
-  else { head = Buffer.alloc(10); head[0] = 0x80 | op; head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2); }
-  return Buffer.concat([head, buf]);
-}
-
-function wsAttach(sock, onText) {
-  let buf = Buffer.alloc(0);
-  let frag = [];
-  sock.on('data', d => {
-    buf = Buffer.concat([buf, d]);
-    for (;;) {
-      if (buf.length < 2) return;
-      const b0 = buf[0], b1 = buf[1];
-      const fin = (b0 & 0x80) !== 0, op = b0 & 0x0f, masked = (b1 & 0x80) !== 0;
-      let len = b1 & 0x7f, off = 2;
-      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
-      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
-      if (!Number.isFinite(len) || len > 8 * 1024 * 1024) { sock.destroy(); return; }
-      const need = off + (masked ? 4 : 0) + len;
-      if (buf.length < need) return;
-      let mask = null;
-      if (masked) { mask = buf.slice(off, off + 4); off += 4; }
-      const payload = Buffer.from(buf.slice(off, off + len));
-      if (mask) for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-      buf = buf.slice(off + len);
-      if (op === 0x8) { try { sock.write(wsEncode(Buffer.alloc(0), 0x8)); } catch {} sock.destroy(); return; }
-      if (op === 0x9) { try { sock.write(wsEncode(payload, 0xA)); } catch {} continue; }
-      if (op === 0xA) continue;
-      if (op === 0x0) { frag.push(payload); if (!fin) continue; const all = Buffer.concat(frag); frag = []; onText(all.toString('utf8')); continue; }
-      if (op !== 0x1 && op !== 0x2) continue;
-      if (!fin) { frag = [payload]; continue; }
-      onText(payload.toString('utf8'));
-    }
-  });
-}
-
-function revOnText(text) {
-  let j;
-  try { j = JSON.parse(text); } catch { return; }
-  if (!j || typeof j !== 'object') return;
-  if (j.echo === undefined || j.echo === null) return;   // 事件推送，页面不缓存
-  const p = rev.pending.get(String(j.echo));
-  if (!p) return;
-  rev.pending.delete(String(j.echo));
-  clearTimeout(p.timer);
-  p.resolve({ status: 200, text: JSON.stringify(j) });
-}
-
-function onebotReverse(action, body) {
-  return new Promise(resolve => {
-    const sock = rev.sock;
-    if (!sock || sock.destroyed) return resolve({ status: 0, error: 'reverse-offline' });
-    let params = {};
-    try { params = JSON.parse(body || '{}'); } catch { params = {}; }
-    const echo = 'w' + (++rev.seq);
-    const timer = setTimeout(() => {
-      rev.pending.delete(echo);
-      resolve({ status: 0, error: 'reverse-timeout' });
-    }, 20000);
-    rev.pending.set(echo, { resolve, timer });
-    try { sock.write(wsEncode(JSON.stringify({ action, params, echo }), 0x1)); }
-    catch (e) {
-      clearTimeout(timer);
-      rev.pending.delete(echo);
-      resolve({ status: 0, error: 'reverse-write: ' + e.message });
-    }
-  });
-}
-
-function revStop() {
-  for (const [, p] of rev.pending) { clearTimeout(p.timer); p.resolve({ status: 0, error: 'reverse-restarted' }); }
-  rev.pending.clear();
-  if (rev.sock) { try { rev.sock.destroy(); } catch {} rev.sock = null; }
-  rev.client = ''; rev.since = 0;
-  if (rev.server) { try { rev.server.close(); } catch {} rev.server = null; }
-  rev.listening = false;
-}
-
-function revStart() {
-  const cfg = obCfg();
-  revStop();
-  if (cfg.mode !== 'reverse') return Promise.resolve();
-  const srv = http.createServer((req, res) => {
-    res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('这里只接受 OneBot 反向 WebSocket 连接');
-  });
-  srv.on('upgrade', (req, sock) => {
-    const key = String(req.headers['sec-websocket-key'] || '');
-    if (!key || String(req.headers.upgrade || '').toLowerCase() !== 'websocket') { sock.destroy(); return; }
-    const want = String(obCfg().reverseToken || '');
-    if (want) {
-      const auth = String(req.headers.authorization || '');
-      let tok = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-      if (!tok) { try { tok = new URL(req.url, 'http://x').searchParams.get('access_token') || ''; } catch {} }
-      if (tok !== want) {
-        rev.lastError = '访问令牌不匹配';
-        sock.write('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n');
-        sock.destroy();
-        return;
-      }
-    }
-    sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
-      + 'Sec-WebSocket-Accept: ' + wsAccept(key) + '\r\n\r\n');
-    if (rev.sock && rev.sock !== sock) { try { rev.sock.destroy(); } catch {} }
-    rev.sock = sock;
-    rev.client = (req.socket && req.socket.remoteAddress) || '';
-    rev.since = Date.now();
-    rev.lastError = '';
-    log('OneBot 反向连接已建立', rev.client);
-    sock.on('close', () => {
-      if (rev.sock === sock) { rev.sock = null; rev.client = ''; rev.since = 0; log('OneBot 反向连接已断开'); }
-    });
-    sock.on('error', e => { rev.lastError = e.message; });
-    wsAttach(sock, revOnText);
-  });
-  let done;
-  const ready = new Promise(resolve => { done = resolve; });
-  srv.on('error', e => {
-    rev.lastError = e.message;
-    rev.listening = false;
-    log('反向监听失败', cfg.reverseHost + ':' + cfg.reversePort, e.message);
-    if (done) { const d = done; done = null; d(); }
-  });
-  srv.listen(cfg.reversePort, cfg.reverseHost, () => {
-    rev.listening = true;
-    log('OneBot 反向监听 ws://' + cfg.reverseHost + ':' + cfg.reversePort + '/');
-    if (done) { const d = done; done = null; d(); }
-  });
-  rev.server = srv;
-  return ready;
-}
-
 function obStatus() {
-  const cfg = obCfg();
-  const host = cfg.reverseHost === '0.0.0.0' ? '<容器IP>' : cfg.reverseHost;
-  return {
-    ok: true,
-    mode: cfg.mode,
-    forwardUrl: cfg.forwardUrl,
-    forwardTokenSet: !!cfg.forwardToken,
-    reverseHost: cfg.reverseHost,
-    reversePort: cfg.reversePort,
-    reverseTokenSet: !!cfg.reverseToken,
-    reverseUrl: 'ws://' + host + ':' + cfg.reversePort + '/',
-    listening: rev.listening,
-    connected: !!(rev.sock && !rev.sock.destroyed),
-    client: rev.client,
-    since: rev.since ? new Date(rev.since).toISOString() : '',
-    lastError: rev.lastError || ''
-  };
+  if (bot) return bot.status();
+  const { forwardToken, reverseToken, ...safe } = settings;
+  return { ...safe, ok: true, forwardTokenSet: !!forwardToken, reverseTokenSet: !!reverseToken,
+    connected: false, listening: false, live: false, lastError: configError };
+}
+async function onebot(action, body) {
+  if (switching || !bot) return { status: 0, error: configError || '消息连接切换中' };
+  return bot.action(action, JSON.parse(body || '{}'));
+}
+async function saveConnection(req, res) {
+  if (req.method === 'GET') return sendJson(res, 200, obStatus());
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '请用 POST 提交' });
+  const raw = await readBody(req, 16384);
+  if (switching) return sendJson(res, 409, { ok: false, error: '正在切换连接' });
+  let next, candidate;
+  try {
+    next = config(JSON.parse(raw), settings);
+    candidate = connection(next, publishEvent, onebotToken);
+  } catch (err) { return sendJson(res, 400, { ok: false, error: err instanceof SyntaxError ? '配置 JSON 无效' : err.message }); }
+  switching = true;
+  bot?.stop();
+  pendingReads.clear(); dropCache();
+  try {
+    await candidate.start();
+    fs.mkdirSync(path.dirname(OB_CFG_FILE), { recursive: true });
+    const temp = OB_CFG_FILE + '.' + crypto.randomUUID() + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, OB_CFG_FILE);
+    bot = candidate; settings = next; configError = '';
+    log('消息连接已保存', next.protocol, next.mode, next.transport);
+    return sendJson(res, 200, obStatus());
+  } catch (err) {
+    candidate.stop(); bot = undefined;
+    try { bot = connection(settings, publishEvent, onebotToken); await bot.start(); }
+    catch (restore) { configError = restore.message; }
+    return sendJson(res, err.code ? 500 : 409, { ok: false, error: err.code ? '保存失败，请检查数据卷权限' : '监听失败 ' + err.message });
+  } finally { switching = false; }
 }
 
+const EVENT_TYPES = new Set(['message', 'message_sent', 'notice', 'request', 'meta_event']);
+const eventClients = new Map();
+let eventSequence = 0;
+function publishEvent(event) {
+  if (!event || !EVENT_TYPES.has(event.post_type)) return;
+  if (event.post_type === 'meta_event' && event.meta_event_type === 'heartbeat') return;
+  const text = JSON.stringify(event);
+  // The chat page uses events to invalidate visible history; media payloads still use actions.
+  if (Buffer.byteLength(text) > 256 * 1024) return;
+  const payload = 'id: ' + (++eventSequence) + '\nevent: onebot\ndata: ' + text + '\n\n';
+  for (const [client, info] of eventClients) {
+    if (Date.now() >= info.expires || !client.write(payload)) {
+      client.end(); eventClients.delete(client);
+    }
+  }
+  if (event.post_type !== 'meta_event') {
+    dropCache('get_group_msg_history|'); dropCache('get_friend_msg_history|');
+  }
+}
+function closeEventClients() {
+  for (const [client] of eventClients) client.end();
+  eventClients.clear();
+}
+function attachEvents(req, res) {
+  if (eventClients.size >= 32) return sendJson(res, 429, { ok: false, error: 'event-client-limit' });
+  const payload = cookieOf(req).split('.')[0];
+  const expires = Number(Buffer.from(payload, 'base64url').toString());
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform',
+    'Connection': 'keep-alive', 'X-Accel-Buffering': 'no'
+  });
+  res.write('event: ready\ndata: ' + JSON.stringify({ live: obStatus().live, transport: 'sse' }) + '\n\n');
+  eventClients.set(res, { expires });
+  const heartbeat = setInterval(() => {
+    if (Date.now() >= expires || !res.write(': heartbeat\n\n')) res.end();
+  }, 25000);
+  heartbeat.unref();
+  res.on('close', () => { clearInterval(heartbeat); eventClients.delete(res); });
+}
 
 /* ---------------- 登录代理（unix socket） ---------------- */
 function agent(agentPath, body) {
@@ -602,17 +372,95 @@ function sendJson(res, code, obj) {
 }
 
 const CACHE_TTL = {
-  get_login_info: 10000,
-  get_group_list: 30000,
-  get_friend_list: 30000,
-  get_group_msg_history: 3000,
-  get_friend_msg_history: 3000
+  get_login_info: 10000, get_status: 3000, get_version_info: 300000,
+  get_supported_actions: 30000, get_group_list: 30000, get_friend_list: 30000,
+  get_friends_with_category: 30000, get_group_info: 30000, get_stranger_info: 30000,
+  get_group_member_list: 60000, get_group_member_info: 30000,
+  get_group_msg_history: 2000, get_friend_msg_history: 2000,
+  fetch_sys_faces: 300000, fetch_face_entity: 300000, get_image: 15000,
+  get_file: 15000, get_forward_msg: 15000
 };
 const cache = new Map();
-const staticCache = new Map(); // 静态文件 gzip 结果，按路径缓存
-function dropCache(prefix) {
+const pendingReads = new Map();
+const staticCache = new Map();
+let cacheGeneration = 0;
+function dropCache(prefix = '') {
+  cacheGeneration++;
   for (const k of cache.keys()) if (!prefix || k.startsWith(prefix)) cache.delete(k);
 }
+function putCache(key, result) {
+  if (Buffer.byteLength(result.text) > 512 * 1024) return;
+  if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
+  cache.set(key, { at: Date.now(), ...result });
+}
+async function cachedOnebot(action, body = '{}') {
+  const ttl = CACHE_TTL[action];
+  if (!ttl) {
+    const result = await onebot(action, body);
+    // A failed send may still have side effects; never retry it automatically.
+    dropCache();
+    return { ...result, cache: 'BYPASS' };
+  }
+  const key = action + '|' + body;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return { ...hit, cache: 'HIT' };
+  if (pendingReads.has(key)) return { ...await pendingReads.get(key), cache: 'JOIN' };
+  const generation = cacheGeneration;
+  const request = onebot(action, body).then(result => {
+    if (result.status === 200) {
+      let json;
+      try { json = JSON.parse(result.text); } catch {}
+      if (json?.status === 'ok' && generation === cacheGeneration) putCache(key, result);
+    }
+    return result;
+  }).finally(() => { if (pendingReads.get(key) === request) pendingReads.delete(key); });
+  pendingReads.set(key, request);
+  return { ...await request, cache: 'MISS' };
+}
+async function actionJson(action, params = {}) {
+  const response = await cachedOnebot(action, JSON.stringify(params));
+  if (!response.status) return { status: 'failed', message: response.error || 'qq-unreachable' };
+  try { return JSON.parse(response.text); }
+  catch { return { status: 'failed', message: 'onebot-bad-json' }; }
+}
+function readObject(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
+function bootstrapMetrics() {
+  let fd;
+  try {
+    fd = fs.openSync(path.join(DATA, 'metrics.jsonl'), 'r');
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(16384, size);
+    const buf = Buffer.alloc(length);
+    fs.readSync(fd, buf, 0, length, size - length);
+    for (const line of buf.toString('utf8').split('\n').reverse()) {
+      let value; try { value = JSON.parse(line); } catch { continue; }
+      if (value.event !== 'qq-bootstrap') continue;
+      return { status: value.status, durationMs: value.durationMs, at: value.at, architecture: value.architecture };
+    }
+  } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+  return null;
+}
+async function nativeStatus() {
+  try {
+    const result = await fetch(NATIVE_STATUS_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(1500) });
+    const value = await result.json();
+    return { reachable: true, ready: !!value.ready, state: String(value.state || (value.ready ? 'attached' : 'starting')), reason: value.reason == null ? '' : String(value.reason), waitingForLogin: !!value.waitingForLogin };
+  } catch { return { reachable: false, ready: false, state: 'unavailable', reason: '', waitingForLogin: false }; }
+}
+async function runtimeInfo() {
+  const build = readObject(VERSION_FILE) || {};
+  const marker = readObject(path.join(process.env.QQ_INSTALL_DIR || '/opt/QQ', '.installed.json')) || {};
+  return {
+    ok: true, version: String(build.version || process.env.NERONET_VERSION || 'unknown'),
+    build: String(process.env.NERONET_LOCAL_BUILD || build.version || 'local'), platform: process.platform, arch: process.arch,
+    web: { port: PORT, uptimeSeconds: Math.floor(process.uptime()), memoryBytes: process.memoryUsage().rss, cacheEntries: cache.size },
+    qq: { version: String(marker.version || process.env.QQ_VERSION || ''), installed: !!marker.version, bootstrap: bootstrapMetrics() },
+    native: await nativeStatus(), onebot: obStatus(), at: new Date().toISOString()
+  };
+}
+
+const loadFace = createFaceLoader(actionJson);
+const localMedia = createLocalMedia(DATA);
 
 function readQrFile() {
   try { return JSON.parse(fs.readFileSync(AGENT_QR, 'utf8')); } catch { return null; }
@@ -653,6 +501,13 @@ function takeQr() {
 }
 
 async function qrJson(fresh) {
+  // A paused supervisor can leave a recent QR on disk after QQ exits.
+  try {
+    const result = JSON.parse(fs.readFileSync(path.join(DATA, 'bot', 'startup-result.json'), 'utf8'));
+    if (result.state === 'attach-failed' && result.retry === 'manual' && result.reason === 'NERONET_NATIVE_CLOSED') {
+      return { state: 'stopped', rows: null, message: 'QQ 已退出，自动重试已暂停。请检查容器日志，恢复 QQ 后再刷新。' };
+    }
+  } catch { /* Older deployments may not provide startup status. */ }
   if (fresh) qrWantAfter = Date.now();
   if (!fresh) {
     const cur = takeQr();
@@ -676,15 +531,53 @@ async function qrJson(fresh) {
 }
 
 async function readBody(req, limit = 8192) {
-  let body = '';
-  for await (const chunk of req) { body += chunk; if (body.length > limit) break; }
-  return body;
+  const declared = Number(req.headers['content-length'] || 0);
+  const chunks = [];
+  let length = 0;
+  if (declared > limit) {
+    req.resume();
+    throw Object.assign(new Error('请求内容超过大小限制'), { statusCode: 413 });
+  }
+  for await (const chunk of req) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    length += bytes.length;
+    if (length > limit) { req.resume(); throw Object.assign(new Error('请求内容超过大小限制'), { statusCode: 413 }); }
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /* ---------------- 路由 ---------------- */
-const server = http.createServer(async (req, res) => {
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch(error => {
+    if (res.headersSent) { res.destroy(); return; }
+    const code = Number(error.statusCode) || 500;
+    sendJson(res, code, { ok: false, error: code < 500 ? error.message : '网页服务暂时无法完成请求' });
+    if (code >= 500) log('web request failed', error.message);
+  });
+});
+async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const p = url.pathname;
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+
+  // Liveness is deliberately independent from QQ login: an unlogged-in QQ should not
+  // cause Docker to restart a healthy web service. /readyz reports attachment separately.
+  if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(res, 200, { ok: true, service: 'web', at: new Date().toISOString() });
+  }
+  if (p === '/readyz' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const st = await agentWithTimeout('/state', '', 1500);
+    const state = st && st.state && typeof st.state === 'object' ? st.state : null;
+    const attached = !!(st && st.ok && state && (state.loggedIn || state.userLoggedIn));
+    res.setHeader('Cache-Control', 'no-store');
+    return sendJson(res, attached ? 200 : 503, {
+      ok: attached, service: 'web', qq: { available: !!state, attached },
+      at: new Date().toISOString()
+    });
+  }
 
   if (p === '/auth') {
     // 直接打开 /auth（收藏、刷新、返回）也要能看见登录框，不能只认 POST
@@ -717,6 +610,28 @@ const server = http.createServer(async (req, res) => {
       return res.end(loginPage());
     }
     return sendJson(res, 401, { state: 'unauthorized', message: '请先登录' });
+  }
+
+  const mediaFile = /^\/media\/file\/([A-Za-z0-9_-]{32})$/.exec(p);
+  if (mediaFile && ['GET', 'HEAD'].includes(req.method)) return localMedia.serve(mediaFile[1], req, res);
+  if (/^\/media\/face\/\d{1,5}$/.test(p) && req.method === 'GET') {
+    try {
+      const face = await loadFace(p.split('/').at(-1));
+      res.writeHead(200, { 'Content-Type': face.type, 'Content-Length': face.bytes.length, 'Cache-Control': 'private, max-age=86400' });
+      return res.end(face.bytes);
+    } catch { return sendJson(res, 404, { ok: false, error: '表情资源暂不可用' }); }
+  }
+  if (p === '/events' && req.method === 'GET') return attachEvents(req, res);
+  if (p === '/qq/runtime' && req.method === 'GET') return sendJson(res, 200, await runtimeInfo());
+  if (p === '/qq/capabilities' && req.method === 'GET') {
+    const result = await actionJson('get_supported_actions');
+    const available = result.status === 'ok' && Array.isArray(result.data);
+    return sendJson(res, 200, {
+      ok: true, available, source: 'neronet', protocol: settings.protocol,
+      actions: available ? result.data.filter(x => typeof x === 'string') : [],
+      events: { transport: 'sse', live: obStatus().live, url: 'events' },
+      ...available ? {} : { error: result.message || result.wording || '能力查询暂不可用' }
+    });
   }
 
   // ---- 页面设置：访问地址信息 ----
@@ -790,6 +705,7 @@ const server = http.createServer(async (req, res) => {
         + '若切端口过程中出错，服务会自动退回 ' + prev + '。'
     });
     setImmediate(async () => {
+      closeEventClients();
       try {
         await new Promise((resolve, reject) => {
           server.close(e => (e ? reject(e) : resolve()));
@@ -860,6 +776,7 @@ const server = http.createServer(async (req, res) => {
       try { fs.writeFileSync(PASS_CHANGED_MARK, 'password changed\n', { mode: 0o600 }); } catch {}
       // 换了密钥，其它设备上的登录全部失效；当前这台重新签一个，避免自己被踢下线
       setCookie(req, res, newSession(), Math.floor(SESSION_TTL / 1000));
+      closeEventClients();
       log('访问密码已修改，初始密码文件已删除，其他设备的登录已失效');
       return sendJson(res, 200, { ok: true });
     } catch (e) {
@@ -868,52 +785,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // ---- 页面设置：OneBot 连接方式（正向 HTTP / 反向 WS）----
-  if (p === '/qq/onebot') {
-    if (req.method !== 'POST') return sendJson(res, 200, obStatus());
-    let body = {};
-    try { body = JSON.parse((await readBody(req, 4096)) || '{}'); } catch { body = {}; }
-    const next = Object.assign({}, obCfg());
-    if (body.mode !== undefined) {
-      if (body.mode !== 'forward' && body.mode !== 'reverse') {
-        return sendJson(res, 400, { ok: false, error: '连接方式只能是正向或反向' });
-      }
-      next.mode = body.mode;
-    }
-    if (body.forwardUrl !== undefined) {
-      const v = String(body.forwardUrl || '').trim();
-      if (v) {
-        let u = null;
-        try { u = new URL(v); } catch { u = null; }
-        if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) {
-          return sendJson(res, 400, { ok: false, error: '正向地址要写成 http://IP:端口 的形式' });
-        }
-        next.forwardUrl = v;
-      }
-    }
-    if (body.forwardToken !== undefined) next.forwardToken = String(body.forwardToken || '').slice(0, 256);
-    if (body.reverseHost !== undefined) {
-      const v = String(body.reverseHost || '').trim() || '127.0.0.1';
-      if (!/^[0-9a-zA-Z.:[\]_-]{1,64}$/.test(v)) {
-        return sendJson(res, 400, { ok: false, error: '监听地址不合法（写 IP 或 0.0.0.0）' });
-      }
-      next.reverseHost = v;
-    }
-    if (body.reversePort !== undefined) {
-      const n = Number(body.reversePort);
-      if (!Number.isInteger(n) || n < 1 || n > 65535) {
-        return sendJson(res, 400, { ok: false, error: '端口要填 1-65535 的数字' });
-      }
-      next.reversePort = n;
-    }
-    if (body.reverseToken !== undefined) next.reverseToken = String(body.reverseToken || '').slice(0, 256);
-    try { obSave(next); }
-    catch (e) { return sendJson(res, 500, { ok: false, error: '保存失败，请检查数据卷权限' }); }
-    await revStart();
-    dropCache('');
-    log('OneBot 连接方式已保存：' + next.mode);
-    return sendJson(res, 200, obStatus());
-  }
+  if (p === '/qq/onebot') return saveConnection(req, res);
 
   // ---- QQ 登录 ----
   if (p.startsWith('/qq/')) {
@@ -999,28 +871,17 @@ const server = http.createServer(async (req, res) => {
 
   // ---- OneBot 转发 ----
   if (p.startsWith('/api/')) {
+    if (req.method !== 'POST') return sendJson(res, 405, { status: 'failed', message: '请用 POST 调用动作' });
     const action = p.slice(5);
     if (!/^[a-z_][a-z0-9_]{1,40}$/.test(action)) return sendJson(res, 400, { status: 'failed', retcode: -1, message: 'bad-action' });
-    const body = (await readBody(req, 262144)) || '{}';
-    const ttl = CACHE_TTL[action];
-    const key = action + '|' + body;
-    if (ttl) {
-      const hit = cache.get(key);
-      if (hit && Date.now() - hit.at < ttl) {
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Cache': 'HIT' });
-        return res.end(hit.text);
-      }
-    }
-    const r = await onebot(action, body);
-    if (!r.status) {
-      log('api fail', action, r.error);
-      return sendJson(res, 502, { status: 'failed', retcode: -1, message: 'qq-unreachable' });
-    }
-    const okJson = r.status === 200 && r.text.indexOf('"status":"failed"') < 0;
-    if (okJson && ttl) cache.set(key, { at: Date.now(), text: r.text });
-    if (action.startsWith('send_')) dropCache('');
-    res.writeHead(r.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Cache': 'MISS' });
-    return res.end(r.text);
+    const body = (await readBody(req, MAX_API_BYTES)) || '{}';
+    let params;
+    try { params = JSON.parse(body); } catch { return sendJson(res, 400, { status: 'failed', message: '请求需要有效的 JSON' }); }
+    if (!params || Array.isArray(params) || typeof params !== 'object') return sendJson(res, 400, { status: 'failed', message: '动作参数需要 JSON 对象' });
+    const result = await localMedia.augment(action, await cachedOnebot(action, JSON.stringify(params)));
+    if (!result.status) return sendJson(res, 502, { status: 'failed', retcode: -1, message: result.error || 'qq-unreachable' });
+    res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Cache': result.cache });
+    return res.end(result.text);
   }
 
   // ---- 登录二维码（登录代理直出矩阵）----
@@ -1039,55 +900,43 @@ const server = http.createServer(async (req, res) => {
     return res.end(j.rows.join('\n') + '\n');
   }
 
-  // ---- 静态页面 ----
-  // 单文件页面只有 index.html：内存里缓存一份压缩结果，带 ETag/Last-Modified，
-  // 浏览器重复打开只回 304，弱网和手机上快很多。
-  let rel = decodeURIComponent(p);
+  // Only browser assets are public within an authenticated session. Server modules stay private.
+  if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); return res.end(); }
+  let rel;
+  try { rel = decodeURIComponent(p); } catch { return sendJson(res, 400, { ok: false, error: 'bad-path' }); }
   if (rel === '/' || rel === '') rel = '/index.html';
-  const file = path.join(ROOT, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
-  if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end('forbidden'); }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('not found'); }
-    const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const isHtml = file.endsWith('index.html');
-    const etag = 'W/"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 22) + '"';
-    let mtime = '';
-    try { mtime = fs.statSync(file).mtime.toUTCString(); } catch {}
-    const inm = String(req.headers['if-none-match'] || '');
-    if (inm && inm === etag) {
-      res.writeHead(304, { ETag: etag, 'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600' });
-      return res.end();
-    }
-    const head = {
-      'Content-Type': type,
-      ETag: etag,
-      'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=3600'
-    };
-    if (mtime) head['Last-Modified'] = mtime;
+  const allowed = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.ico', '.webmanifest']);
+  const rootPath = path.resolve(ROOT);
+  const file = path.resolve(rootPath, '.' + rel);
+  if (!file.startsWith(rootPath + path.sep) || !allowed.has(path.extname(file).toLowerCase())) { res.writeHead(404); return res.end('not found'); }
+  let real;
+  try { real = await fs.promises.realpath(file); } catch { res.writeHead(404); return res.end('not found'); }
+  if (!real.startsWith(rootPath + path.sep)) { res.writeHead(403); return res.end('forbidden'); }
+  const stat = await fs.promises.stat(real);
+  if (!stat.isFile() || stat.size > 2 * 1024 * 1024) { res.writeHead(404); return res.end('not found'); }
+  const revision = stat.size + ':' + stat.mtimeMs + ':' + stat.ctimeMs;
+  let asset = staticCache.get(real);
+  if (!asset || asset.revision !== revision) {
+    const data = await fs.promises.readFile(real);
+    const type = MIME[path.extname(real).toLowerCase()] || 'application/octet-stream';
     const text = type.startsWith('text/') || type.includes('javascript') || type.includes('json');
-    const gz = text && String(req.headers['accept-encoding'] || '').includes('gzip') && data.length > 1024;
-    if (gz) {
-      // 用 etag 作为缓存键，文件一改自动重新压缩
-      let hit = staticCache.get(file);
-      if (!hit || hit.tag !== etag) {
-        hit = { tag: etag, buf: zlib.gzipSync(data, { level: 6 }) };
-        staticCache.set(file, hit);
-      }
-      head['Content-Encoding'] = 'gzip';
-      head['Vary'] = 'Accept-Encoding';
-      head['Content-Length'] = hit.buf.length;
-      res.writeHead(200, head);
-      return res.end(hit.buf);
-    }
-    head['Content-Length'] = data.length;
-    res.writeHead(200, head);
-    res.end(data);
-  });
-});
+    asset = { revision, data, type, etag: 'W/"' + crypto.createHash('sha1').update(data).digest('base64url').slice(0, 22) + '"', modified: stat.mtime.toUTCString(), gzip: text && data.length > 1024 ? zlib.gzipSync(data, { level: 6 }) : null };
+    if (staticCache.size >= 24) staticCache.delete(staticCache.keys().next().value);
+    staticCache.set(real, asset);
+  }
+  const head = { 'Content-Type': asset.type, 'ETag': asset.etag, 'Last-Modified': asset.modified, 'Cache-Control': 'private, no-cache', 'Vary': 'Accept-Encoding' };
+  if (String(req.headers['if-none-match'] || '') === asset.etag) { res.writeHead(304, head); return res.end(); }
+  const compressed = asset.gzip && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+  const bytes = compressed ? asset.gzip : asset.data;
+  if (compressed) head['Content-Encoding'] = 'gzip';
+  head['Content-Length'] = bytes.length;
+  res.writeHead(200, head);
+  res.end(req.method === 'HEAD' ? undefined : bytes);
+}
 
 bootstrapAuth();
 ensureInitialPassword();
-revStart();
+await bootConnection();
 server.listen(PORT, HOST, () => {
   log('网页服务已就绪 …· 初始密码文件 ' + INIT_PASS_FILE);
 });
