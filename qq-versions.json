@@ -1,23 +1,25 @@
 {
-  "schemaVersion": 1,
-  "version": "3.2.36-55173",
-  "build": "261202",
+  "schemaVersion": 2,
+  "version": "3.2.36-55539",
+  "releaseId": "55539",
+  "latestOfficialRelease": false,
+  "releaseChannel": "beta",
   "package": "linuxqq",
   "minFreeMB": 1500,
   "arch": {
     "amd64": {
       "architecture": "amd64",
-      "size": 189027264,
-      "sha256": "a294bfa86aa1c660734a061301ee3fe39b3349d707cd27f7bbaf0cb3d6621ec9",
-      "filename": "QQ_3.2.36_261202_amd64_01.deb",
-      "urls": ["https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/94678ac2/QQ_3.2.36_261202_amd64_01.deb"]
+      "size": 189593446,
+      "sha256": "1fe79bc980a022f9d0770fd89320773f709dbb796bb10abd3b3dd70ccc2453bd",
+      "filename": "linuxqq_3.2.36-55539_amd64.deb",
+      "urls": ["https://qqdl.gtimg.cn/qqfile/QQNT/9.9.38/beta/005a66c9/linuxqq_3.2.36-55539_amd64.deb"]
     },
     "arm64": {
       "architecture": "arm64",
-      "size": 210101232,
-      "sha256": "e2d1d25df57ff4c705f95f479f2bbb14be6478a5d3e092bd9de475ec68d2eb80",
-      "filename": "QQ_3.2.36_261202_arm64_01.deb",
-      "urls": ["https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/94678ac2/QQ_3.2.36_261202_arm64_01.deb"]
+      "size": 210447024,
+      "sha256": null,
+      "filename": "linuxqq_3.2.36-55539_arm64.deb",
+      "urls": ["https://qqdl.gtimg.cn/qqfile/QQNT/9.9.38/beta/005a66c9/linuxqq_3.2.36-55539_arm64.deb"]
     }
   }
 }

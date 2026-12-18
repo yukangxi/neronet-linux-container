@@ -7,9 +7,9 @@ import { createHash } from 'node:crypto';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { bootstrapQQ, inspectDeb, validateManifest } from '../scripts/qq-bootstrap.mjs';
+import { bootstrapQQ, inspectDeb, validateDeb, validateManifest } from '../scripts/qq-bootstrap.mjs';
 
-const version = '3.2.36-55173';
+const version = '3.2.36-55539';
 const arch = 'amd64';
 const makeDir = async () => fs.mkdtemp(path.join(os.tmpdir(), 'neronet-qq-bootstrap-test-'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -78,8 +78,38 @@ test('QQ manifest and dpkg metadata use verified, architecture-specific fields',
     } },
   }, version));
   assert.throws(() => validateManifest({ schemaVersion: 1, version, package: 'other', arch: {} }, version), /清单/);
-  const result = await inspectDeb('qq.deb', { runCommand: async () => ({ stdout: 'Package: linuxqq\nVersion: 3.2.36-55173\nArchitecture: amd64\nInstalled-Size: 628933\n' }) });
+  const result = await inspectDeb('qq.deb', { runCommand: async () => ({ stdout: 'Package: linuxqq\nVersion: 3.2.36-55539\nArchitecture: amd64\nInstalled-Size: 628933\n' }) });
   assert.deepEqual(result, { package: 'linuxqq', version, architecture: arch, installedSizeKB: 628933 });
+});
+
+test('QQ 55539 beta release pins both architectures and verified AMD64 checksum', async t => {
+  const manifest = JSON.parse(await fs.readFile(new URL('../qq-versions.json', import.meta.url), 'utf8'));
+  assert.doesNotThrow(() => validateManifest(manifest, manifest.version));
+  assert.equal(manifest.version, '3.2.36-55539'); assert.equal(manifest.releaseId, '55539');
+  assert.equal(manifest.latestOfficialRelease, false); assert.equal(manifest.releaseChannel, 'beta');
+  for (const targetArch of ['amd64', 'arm64']) {
+    const entry = manifest.arch[targetArch];
+    assert.equal(entry.size, targetArch === 'amd64' ? 189593446 : 210447024);
+    assert.equal(entry.sha256, targetArch === 'amd64' ? '1fe79bc980a022f9d0770fd89320773f709dbb796bb10abd3b3dd70ccc2453bd' : null);
+    assert.equal(entry.filename, `linuxqq_${manifest.version}_${targetArch}.deb`);
+  }
+  const badHost = structuredClone(manifest); badHost.arch.amd64.urls = ['https://example.invalid/' + badHost.arch.amd64.filename];
+  assert.throws(() => validateManifest(badHost, badHost.version), /清单/);
+  const badReleaseName = structuredClone(manifest); badReleaseName.arch.arm64.filename = 'older-release.deb';
+  assert.throws(() => validateManifest(badReleaseName, badReleaseName.version), /清单/);
+  const dir = await makeDir(); t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const bytes = Buffer.from('test bytes for metadata-only fixture validation');
+  const file = path.join(dir, 'release.deb'); await fs.writeFile(file, bytes);
+  const fixtureEntry = { ...manifest.arch.amd64, size: null, sha256: null };
+  const verified = await validateDeb(file, {
+    entry: fixtureEntry, version: manifest.version, arch: 'amd64',
+    inspectPackage: async () => ({ package: 'linuxqq', version: '3.2.36-55539', architecture: 'amd64', installedSizeKB: 1024 }),
+  });
+  assert.equal(verified.size, bytes.length); assert.equal(verified.sha256, sha(bytes));
+  await assert.rejects(validateDeb(file, {
+    entry: fixtureEntry, version: manifest.version, arch: 'arm64',
+    inspectPackage: async () => ({ package: 'linuxqq', version: '3.2.36-rc1', architecture: 'arm64', installedSizeKB: 1024 }),
+  }), /元数据不匹配/);
 });
 
 test('offline cache installs QQ and hook once; later boot skips download', async t => {
@@ -141,9 +171,13 @@ test('explicit local HTTP source downloads, verifies, caches, and installs', asy
   t.after(() => new Promise(resolve => server.close(resolve)));
   const address = server.address();
   const env = { ...x.env, QQ_DEB_URL: `http://127.0.0.1:${address.port}/qq.deb` };
-  const result = await bootstrapQQ({ ...x.options, env, networkBudgetMs: 5000 });
+  const logs = [];
+  const result = await bootstrapQQ({ ...x.options, env, logger: line => logs.push(line), networkBudgetMs: 5000 });
   assert.equal(result.status, 'installed');
   assert.equal(result.source, 'explicit');
+  assert.ok(logs.some(line => line.includes('QQ 下载进度：100%')));
+  assert.ok(logs.some(line => line.includes('QQ 下载进度：100% (') && line.includes(' MB / ') && line.endsWith(' MB)')));
+  assert.ok(logs.includes('QQ 下载传输完成'));
   assert.equal(requests, 1);
   assert.equal(x.extracts(), 1);
   assert.equal(await fs.readFile(path.join(x.dataDir, 'qq-cache', version, x.entry.filename)).then(sha), x.entry.sha256);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -13,6 +13,11 @@ async function listen(server) { await new Promise(resolve => server.listen(0, '1
 async function unusedPort() { const probe = net.createServer(); const port = await listen(probe); await new Promise(resolve => probe.close(resolve)); return port; }
 async function startFixture() {
   const data = await fs.mkdtemp(path.join(os.tmpdir(), 'neronet-web-test-'));
+  const toolsDir = path.join(data, 'neronet-tools'); await fs.mkdir(toolsDir);
+  await Promise.all([fs.copyFile(path.join(root, 'scripts/qq-bootstrap.mjs'), path.join(toolsDir, 'qq-bootstrap.mjs')), fs.copyFile(path.join(root, 'qq-versions.json'), path.join(toolsDir, 'qq-versions.json'))]);
+  const fixtureManifest = JSON.parse(await fs.readFile(path.join(toolsDir, 'qq-versions.json'), 'utf8'));
+  fixtureManifest.arch.amd64.size = null; fixtureManifest.arch.amd64.sha256 = null;
+  await fs.writeFile(path.join(toolsDir, 'qq-versions.json'), JSON.stringify(fixtureManifest));
   await fs.mkdir(path.join(data, 'qq'));
   await fs.mkdir(path.join(data, 'bot/data/neronet-media'), { recursive: true });
   await fs.mkdir(path.join(data, 'bot/data/upper'), { recursive: true });
@@ -20,7 +25,7 @@ async function startFixture() {
   await fs.writeFile(path.join(data, 'bot/data/upper/private.mp3'), 'private message database');
   await fs.writeFile(path.join(data, 'secret.mp3'), 'not media');
   await fs.symlink(path.join(data, 'secret.mp3'), path.join(data, 'bot/data/neronet-media/unsafe.mp3'));
-  await fs.writeFile(path.join(data, 'qq/.installed.json'), JSON.stringify({ version: '3.2.36-55173', source: 'test-secret-source' }));
+  await fs.writeFile(path.join(data, 'qq/.installed.json'), JSON.stringify({ version: '3.2.36-55539', source: 'test-secret-source' }));
   await fs.writeFile(path.join(data, 'build.json'), JSON.stringify({ version: '2.3.0', sha256: 'test-hash' }));
   await fs.writeFile(path.join(data, 'metrics.jsonl'), JSON.stringify({ event: 'qq-bootstrap', status: 'ready', durationMs: 17, error: 'not-for-client' }) + '\n');
   const calls = [];
@@ -48,7 +53,7 @@ async function startFixture() {
   const native = http.createServer((req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ready: true, state: 'attached', instance: 'test-private-instance' })); });
   const nativePort = await listen(native);
   const port = await unusedPort();
-  const child = spawn(process.execPath, [path.join(root, 'webui/server.mjs')], { env: { ...process.env, QQ_WEB_HOST: '127.0.0.1', QQ_WEB_PORT: String(port), QQ_DATA: data, QQ_WEB_ROOT: path.join(root, 'webui'), QQ_OB_URL: 'http://127.0.0.1:' + upstreamPort, QQ_AGENT_SOCK: sock, QQ_AGENT_QR: qrFile, QQ_WEB_PASSWORD: 'fixture-password', QQ_INSTALL_DIR: path.join(data, 'qq'), NERONET_BUILD_INFO: path.join(data, 'build.json'), NERONET_STATUS_URL: 'http://127.0.0.1:' + nativePort }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(root, 'webui/server.mjs')], { env: { ...process.env, QQ_WEB_HOST: '127.0.0.1', QQ_WEB_PORT: String(port), QQ_DATA: data, QQ_WEB_ROOT: path.join(root, 'webui'), QQ_OB_URL: 'http://127.0.0.1:' + upstreamPort, QQ_AGENT_SOCK: sock, QQ_AGENT_QR: qrFile, QQ_WEB_PASSWORD: 'fixture-password', QQ_INSTALL_DIR: path.join(data, 'qq'), QQ_HOOK_PATH: path.join(root, 'overlay/hook.js'), QQ_BOOTSTRAP_TOOLS: toolsDir, QQ_BOOTSTRAP_MANIFEST: path.join(toolsDir, 'qq-versions.json'), NERONET_BUILD_INFO: path.join(data, 'build.json'), NERONET_STATUS_URL: 'http://127.0.0.1:' + nativePort }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', text => { logs += text; }); child.stderr.on('data', text => { logs += text; });
   const base = 'http://127.0.0.1:' + port;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -80,6 +85,49 @@ test('web proxy, media-sized payloads, bounded cache and reverse live events', {
     for (const file of ['styles.css', 'app.js', 'login.js']) assert.equal((await request('/' + file)).status, 200);
     assert.equal((await request('/server.mjs')).status, 404);
     assert.equal((await request('/access-page.mjs')).status, 404);
+  });
+  await t.test('QQ install metadata is session-protected and upload rejects invalid origins and types', async () => {
+    assert.equal((await fetch(fixture.base + '/qq/install')).status, 401);
+    const response = await request('/qq/install'); assert.equal(response.status, 200);
+    const info = await response.json(), arch = process.arch === 'x64' ? 'amd64' : 'arm64';
+    const manifest = JSON.parse(await fs.readFile(path.join(root, 'qq-versions.json'), 'utf8'));
+    assert.equal(info.version, manifest.version); assert.equal(info.arch, arch);
+    assert.equal(info.releaseId, manifest.releaseId); assert.equal(info.filename, manifest.arch[arch].filename);
+    assert.equal(info.size, null); assert.equal(info.sha256, null); assert.match(info.officialUrl, /^https:\/\/qqdl\.gtimg\.cn\//);
+    const wrongOrigin = await request('/qq/install', { method: 'POST', headers: { Origin: 'https://elsewhere.example', 'Content-Type': 'application/octet-stream' }, body: 'fixture' });
+    assert.equal(wrongOrigin.status, 403);
+    const wrongType = await request('/qq/install', { method: 'POST', headers: { Origin: fixture.base, 'Content-Type': 'text/plain' }, body: 'fixture' });
+    assert.equal(wrongType.status, 415);
+  });
+  await t.test('authenticated web upload runs QQ bootstrap and verifies the installed package', async () => {
+    const arch = process.arch === 'x64' ? 'amd64' : process.arch;
+    assert.equal(arch, 'amd64', 'the generated Debian fixture is amd64');
+    const manifest = JSON.parse(await fs.readFile(path.join(root, 'qq-versions.json'), 'utf8'));
+    const entry = manifest.arch[arch], packageRoot = path.join(fixture.data, 'fixture-deb-root');
+    await fs.mkdir(path.join(packageRoot, 'DEBIAN'), { recursive: true });
+    await fs.writeFile(path.join(packageRoot, 'DEBIAN/control'), [
+      'Package: linuxqq', 'Version: 3.2.36-55539', 'Architecture: amd64',
+      'Installed-Size: 1', 'Maintainer: NeroNet fixture', 'Description: test-only QQ package', ''
+    ].join('\n'));
+    const installRoot = path.join(packageRoot, 'opt/QQ');
+    await fs.mkdir(path.join(installRoot, 'resources/app'), { recursive: true });
+    const elf = Buffer.alloc(64); elf.set([0x7f,0x45,0x4c,0x46,2,1,1]); elf.writeUInt16LE(62,18);
+    await fs.writeFile(path.join(installRoot, 'qq'), elf, { mode: 0o755 });
+    await fs.writeFile(path.join(installRoot, 'version.json'), JSON.stringify({ qq: 'test-version' }));
+    await fs.writeFile(path.join(installRoot, 'resources/app/package.json'), JSON.stringify({ version: '3.2.36-55539', main: './application.asar/index.js' }));
+    await fs.writeFile(path.join(installRoot, 'resources/app/application.asar'), 'test archive');
+    const deb = path.join(fixture.data, entry.filename);
+    execFileSync('dpkg-deb', ['--build', '--root-owner-group', packageRoot, deb]);
+    const bytes = await fs.readFile(deb);
+    const installed = await request('/qq/install', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-QQ-Filename': entry.filename }, body: bytes });
+    assert.equal(installed.status, 200, await installed.clone().text());
+    const result = await installed.json(); assert.equal(result.ok, true); assert.equal(result.installed, true);
+    assert.equal(result.version, '3.2.36-55539');
+    const marker = JSON.parse(await fs.readFile(path.join(fixture.data, 'qq/.installed.json'), 'utf8'));
+    assert.equal(marker.package, 'linuxqq'); assert.equal(marker.architecture, arch);
+    assert.match(marker.sha256, /^[a-f0-9]{64}$/); assert.equal(marker.sha256Expected, null);
+    const ready = JSON.parse(await fs.readFile(path.join(fixture.data, 'qq-web-install.ready'), 'utf8'));
+    assert.equal(ready.version, result.version); assert.equal(ready.arch, arch);
   });
   await t.test('QQ QR delivery and refresh use the login agent; remote desktop routes stay unavailable', async () => {
     assert.equal((await fetch(fixture.base + '/qr.json')).status, 401);
@@ -146,7 +194,7 @@ test('web proxy, media-sized payloads, bounded cache and reverse live events', {
   await t.test('runtime exposes build and bootstrap facts without stored secrets', async () => {
     const runtime = await (await request('/qq/runtime')).json();
     assert.equal(runtime.version, '2.3.0'); assert.equal(runtime.native.state, 'attached');
-    assert.equal(runtime.qq.bootstrap.durationMs, 17); assert.ok(runtime.web.memoryBytes > 0);
+    assert.ok(runtime.qq.bootstrap.durationMs > 0); assert.ok(runtime.web.memoryBytes > 0);
     assert.doesNotMatch(JSON.stringify(runtime), /not-for-client|test-secret-source|test-private-instance|fixture-password/);
   });
   await t.test('reverse OneBot events reach the authenticated SSE stream', async () => {

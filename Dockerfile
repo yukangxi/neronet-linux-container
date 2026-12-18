@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# NeroNet 2.3.0：校验官方下载、运行时 QQ、保留媒体的无 VNC 精简镜像。
+# NeroNet 2.3.1：校验官方下载、运行时 QQ、保留媒体的无 VNC 精简镜像。
 # Required Notice: Copyright 2026 NeroNet 项目组
 ARG BASE_IMAGE=ubuntu:24.04
-ARG NERONET_VERSION=2.3.0
+ARG NERONET_VERSION=2.3.1
 
 # 下载/解包工具和压缩包只存在于构建阶段。发布版本与 SHA-256 都固定，支持同架构镜像。
 FROM ${BASE_IMAGE} AS release-files
@@ -10,7 +10,7 @@ ARG TARGETARCH
 ARG NERONET_VERSION
 ARG NERONET_ARCHIVE_URL
 ARG NERONET_ARCHIVE_SHA256
-ARG NERONET_DOCKER_SHA256=ae3c4c16d8e6f11f3366d9172e1c69a16f80d5cc8ffe93eee39a4fddf9ec5019
+ARG NERONET_DOCKER_SHA256
 ARG FFMPEG_VARIANT=lgpl
 ARG FFMPEG_ARCHIVE_URL
 ARG FFMPEG_ARCHIVE_SHA256
@@ -19,12 +19,21 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) release_arch=x64; app_sha=af678923d90f5576f4900e2bf3267156c5fa753282c037fb5730e854ab572f8e; ff_sha=bcfbcac20f2c6c6babf27251eadabf17edbba3fb56c3d01c63af8e572df53761 ;; \
-      arm64) release_arch=arm64; app_sha=4050c58f72f29d5b3e8436e15bf843f3b1667dcb121b8920fc64232a28db59b3; ff_sha=a81344de09174572dafc3725f7043bc98046e19995544df601f934e30537d345 ;; \
+      amd64) release_arch=x64; release_app_sha=49567096f944f450a65a65b63cfb12bb897753e5b61db01d35cc5a0f456a0db9; release_ff_sha=bcfbcac20f2c6c6babf27251eadabf17edbba3fb56c3d01c63af8e572df53761 ;; \
+      arm64) release_arch=arm64; release_app_sha=98bf39744006b278027304df990fbf43861e7bb54053fc2f4cc39d3e502aac49; release_ff_sha=a81344de09174572dafc3725f7043bc98046e19995544df601f934e30537d345 ;; \
       *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    if [ "${NERONET_VERSION}" != 2.3.0 ] && [ -z "${NERONET_ARCHIVE_SHA256:-}" ]; then \
-      echo 'Other versions require NERONET_ARCHIVE_SHA256 and NERONET_DOCKER_SHA256' >&2; exit 1; \
+    if [ "${NERONET_VERSION}" = 2.3.1 ]; then \
+      app_sha="${NERONET_ARCHIVE_SHA256:-$release_app_sha}"; \
+      docker_sha="${NERONET_DOCKER_SHA256:-d10ddd40f2eb51b62435f88dc109a38028ffc53b221b6a41cc1ace9d3ef2a7da}"; \
+      ff_sha="${FFMPEG_ARCHIVE_SHA256:-$release_ff_sha}"; \
+    else \
+      if [ -z "${NERONET_ARCHIVE_SHA256:-}" ] || [ -z "${NERONET_DOCKER_SHA256:-}" ]; then \
+        echo 'Non-2.3.1 versions require NERONET_ARCHIVE_SHA256 and NERONET_DOCKER_SHA256' >&2; exit 1; \
+      fi; \
+      app_sha="${NERONET_ARCHIVE_SHA256}"; docker_sha="${NERONET_DOCKER_SHA256}"; \
+      ff_sha="${FFMPEG_ARCHIVE_SHA256:-}"; \
+      if [ "${FFMPEG_VARIANT}" = lgpl ] && [ -z "$ff_sha" ]; then echo 'Non-2.3.1 LGPL builds require FFMPEG_ARCHIVE_SHA256' >&2; exit 1; fi; \
     fi; \
     base_url="https://github.com/RinkaSK/NeroNet/releases/download/v${NERONET_VERSION}"; \
     app_url="${NERONET_ARCHIVE_URL:-${base_url}/NeroNet-${NERONET_VERSION}-linux-${release_arch}-with-node.tar.gz}"; \
@@ -34,7 +43,7 @@ RUN set -eu; \
     tar -xzf /tmp/app.tar.gz --strip-components=1 -C /out/NeroNet; \
     printf '{"version":"%s","arch":"%s","sha256":"%s"}\n' "${NERONET_VERSION}" "${TARGETARCH}" "${NERONET_ARCHIVE_SHA256:-$app_sha}" > /out/NeroNet/build-info.json; \
     curl -fL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 -o /tmp/docker.zip "${base_url}/NeroNet-${NERONET_VERSION}-docker.zip"; \
-    printf '%s  /tmp/docker.zip\n' "${NERONET_DOCKER_SHA256}" | sha256sum -c -; \
+    printf '%s  /tmp/docker.zip\n' "${docker_sha}" | sha256sum -c -; \
     unzip -q /tmp/docker.zip -d /tmp/docker-release; \
     cp "/tmp/docker-release/NeroNet-${NERONET_VERSION}-docker/neronet-entrypoint.sh" /out/bin/neronet-entrypoint; \
     cp "/tmp/docker-release/NeroNet-${NERONET_VERSION}-docker/neronet-login-qr.sh" /out/bin/neronet-login-qr; \
@@ -110,7 +119,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     QQ_WEB_PORT=8080 \
     QQ_WEB_ROOT=/opt/neronet-web \
     QQ_DATA=/data \
-    QQ_VERSION=3.2.36-55173
+    QQ_BOOTSTRAP_TOOLS=/opt/neronet-tools \
+    QQ_VERSION=3.2.36-55539
 
 # 保留 QQ 所需 GBM/Mesa/LLVM、Xvfb、GTK 和原生扫码工具，移除 VNC 及冗余图标主题。
 # distribution 变体保留 Ubuntu FFmpeg/ffprobe 及其额外编码器；默认使用官方 LGPL FFmpeg。
@@ -120,7 +130,7 @@ RUN set -eu; \
     media_packages=''; \
     case "$FFMPEG_VARIANT" in lgpl) ;; distribution) media_packages=ffmpeg ;; *) exit 1 ;; esac; \
     apt-get install -y --no-install-recommends \
-      ca-certificates tzdata locales xvfb dbus-x11 fonts-noto-cjk procps \
+      ca-certificates curl tzdata locales xvfb dbus-x11 fonts-noto-cjk procps \
       xdotool imagemagick zbar-tools qrencode xdg-utils \
       libgbm1 libnss3 libxss1 libxtst6 libuuid1 libatspi2.0-0 \
       libasound2t64 libpulse0 libgtk-3-0t64 libnotify4 libsecret-1-0 libatk-bridge2.0-0t64 \
@@ -153,6 +163,7 @@ COPY --chmod=644 scripts/qq-bootstrap.mjs /opt/neronet-tools/qq-bootstrap.mjs
 COPY --chmod=644 scripts/neronet-entrypoint.mjs /opt/neronet-tools/neronet-entrypoint.mjs
 COPY --chmod=755 scripts/log-forwarder.mjs /usr/local/bin/neronet-log-forwarder
 COPY --chmod=755 scripts/entrypoint-web.sh /usr/local/bin/neronet-web-entry
+COPY --chmod=755 scripts/install-qq-deb.sh /usr/local/bin/install-qq-deb
 # COPY 的权限同时作用于目录；保留目录执行位，避免降权后 EACCES。
 COPY --chmod=755 webui/ /opt/neronet-web/
 

@@ -7,15 +7,29 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import { renderAccessPage } from './access-page.mjs';
 import { createFaceLoader } from './face-media.mjs';
 import { createLocalMedia } from './local-media.mjs';
+const BOOTSTRAP_TOOLS = process.env.QQ_BOOTSTRAP_TOOLS || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts');
+const { bootstrapQQ, inspectInstalled, loadManifest, validateDeb } = await import(pathToFileURL(path.join(BOOTSTRAP_TOOLS, 'qq-bootstrap.mjs')).href);
 
 const VERSION_FILE = process.env.NERONET_BUILD_INFO || '/opt/neronet/NeroNet/build-info.json';
 const NATIVE_STATUS_URL = process.env.NERONET_STATUS_URL || 'http://127.0.0.1:5100/';
 const MAX_API_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES = 192;
+const MAX_QQ_DEB_BYTES = 300 * 1_000_000;
+
+// QQ 手动上传安装状态。端点仍受网页会话保护；即使 QQ 和登录代理尚未启动，
+// 已登录网页的用户也可以上传安装包并交给 bootstrapQQ 校验安装。
+const QQ_VERSION = String(process.env.QQ_VERSION || '3.2.36-55539');
+const QQ_ARCH = process.arch === 'x64' ? 'amd64' : process.arch === 'arm64' ? 'arm64' : process.arch;
+let qqInstallStatus = {
+  status: 'idle', installed: false, version: QQ_VERSION, arch: QQ_ARCH,
+  filename: '', size: 0, received: 0, error: ''
+};
+let qqInstallPromise = null;
 
 
 // 监听端口：环境变量给默认值，登录后可在「设置」里改，结果持久化到数据卷，
@@ -459,6 +473,89 @@ async function runtimeInfo() {
   };
 }
 
+function qqManifestPath() {
+  const serverDir = path.dirname(fileURLToPath(import.meta.url));
+  return process.env.QQ_BOOTSTRAP_MANIFEST || path.join(process.env.QQ_BOOTSTRAP_TOOLS || path.resolve(serverDir, '../'), 'qq-versions.json');
+}
+async function qqInstallManifest() { return loadManifest(qqManifestPath(), QQ_VERSION); }
+function qqVersionMatches(actual, expected) { if (typeof actual !== 'string') return false; if (actual === expected) return true; if (!actual.startsWith(expected + '-')) return false; return /^[0-9]+(?:[.+~:-][0-9A-Za-z.+~:-]+)*$/.test(actual.slice(expected.length + 1)); }
+function qqInstallSnapshot(fingerprint = qqInstallStatus.manifestFingerprint, version = qqInstallStatus.version || QQ_VERSION) {
+  const marker = readObject(path.join(process.env.QQ_INSTALL_DIR || '/opt/QQ', '.installed.json')) || {};
+  const markerInstalled = !!(fingerprint && marker.schemaVersion === 1 && marker.package === 'linuxqq' && marker.architecture === QQ_ARCH &&
+    qqVersionMatches(marker.version, version) && marker.manifestSha256 === fingerprint &&
+    typeof marker.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(marker.sha256) &&
+    (!marker.sha256Expected || marker.sha256 === marker.sha256Expected));
+  const { manifestFingerprint, ...visible } = qqInstallStatus;
+  return { ...visible, installed: markerInstalled || !!(qqInstallStatus.installed && manifestFingerprint === fingerprint) };
+}
+async function qqReleaseInfo() {
+  const manifest = await qqInstallManifest(); const entry = manifest.arch[QQ_ARCH];
+  if (!entry) return { manifest, entry: null, fingerprint: '' };
+  const fingerprint = entry.sha256 || crypto.createHash('sha256').update(await fs.promises.readFile(qqManifestPath())).digest('hex');
+  return { manifest, entry, fingerprint };
+}
+function qqOriginAllowed(req) {
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  try { const parsed = new URL(origin); return parsed.host === req.headers.host && ['http:', 'https:'].includes(parsed.protocol); } catch { return false; }
+}
+async function writeUploadedDeb(req, target, limit) {
+  const declared = Number(req.headers['content-length'] || 0);
+  if (!Number.isSafeInteger(limit) || limit <= 0) throw new Error('QQ 安装包大小限制无效');
+  if (declared > limit) { req.resume(); throw Object.assign(new Error('安装包超过当前架构允许的大小'), { statusCode: 413 }); }
+  await fs.promises.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  const temp = target + '.upload-' + crypto.randomBytes(12).toString('hex');
+  const handle = await fs.promises.open(temp, 'wx', 0o600); let received = 0;
+  try {
+    for await (const chunk of req) {
+      received += chunk.length; qqInstallStatus.received = received;
+      if (received > limit) throw Object.assign(new Error('安装包超过当前架构允许的大小'), { statusCode: 413 });
+      let offset = 0;
+      while (offset < chunk.length) { const { bytesWritten } = await handle.write(chunk, offset, chunk.length - offset, null); if (bytesWritten <= 0) throw new Error('无法完整写入 QQ 安装包'); offset += bytesWritten; }
+    }
+    if (received === 0) throw Object.assign(new Error('没有收到安装包内容'), { statusCode: 400 });
+    await handle.sync(); await handle.close(); await fs.promises.rename(temp, target); return received;
+  } catch (error) { req.resume(); await handle.close().catch(() => {}); await fs.promises.rm(temp, { force: true }).catch(() => {}); throw error; }
+}
+async function qqInstallResponse(res) {
+  const { manifest, entry, fingerprint } = await qqReleaseInfo();
+  if (!entry) return sendJson(res, 400, { ok: false, error: `当前系统架构 ${QQ_ARCH} 不支持 QQ 安装；仅支持 amd64 和 arm64` });
+  return sendJson(res, 200, { ok: true, ...qqInstallSnapshot(fingerprint, manifest.version), version: manifest.version, arch: QQ_ARCH, releaseId: manifest.releaseId || '', filename: entry.filename, size: entry.size, sha256: entry.sha256, officialUrl: entry.urls[0], maxBytes: MAX_QQ_DEB_BYTES, package: manifest.package });
+}
+async function handleQQInstall(req, res) {
+  if (req.method === 'GET') return qqInstallResponse(res);
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '请使用 GET 或 POST' });
+  if (!qqOriginAllowed(req)) { req.resume(); return sendJson(res, 403, { ok: false, error: '请求来源不匹配' }); }
+  if (qqInstallPromise) { req.resume(); return sendJson(res, 409, { ok: false, error: '已有 QQ 安装任务正在执行', ...qqInstallSnapshot() }); }
+  const { manifest, entry, fingerprint } = await qqReleaseInfo();
+  if (!entry) return sendJson(res, 400, { ok: false, error: `当前系统架构 ${QQ_ARCH} 不支持 QQ 安装；仅支持 amd64 和 arm64` });
+  const contentType = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (contentType && !['application/octet-stream', 'application/vnd.debian.binary-package'].includes(contentType)) { req.resume(); return sendJson(res, 415, { ok: false, error: '请上传 Debian .deb 二进制文件' }); }
+  const uploadName = String(req.headers['x-qq-filename'] || '');
+  if (uploadName && path.basename(uploadName) !== entry.filename) { req.resume(); return sendJson(res, 400, { ok: false, error: `文件名应为 ${entry.filename}` }); }
+  const cacheRoot = path.resolve((process.env.QQ_DEB_CACHE_DIR || path.join(DATA, 'qq-cache')).split(path.delimiter).filter(Boolean)[0] || path.join(DATA, 'qq-cache'));
+  const target = path.join(cacheRoot, manifest.version, entry.filename);
+  qqInstallStatus = { status: 'receiving', installed: false, version: manifest.version, arch: QQ_ARCH, filename: entry.filename, size: entry.size, received: 0, error: '', manifestFingerprint: fingerprint };
+  const uploadLimit = Math.min(MAX_QQ_DEB_BYTES, Number.isSafeInteger(entry.size) ? entry.size : MAX_QQ_DEB_BYTES);
+  const task = (async () => {
+    try {
+      const received = await writeUploadedDeb(req, target, uploadLimit);
+      if (Number.isSafeInteger(entry.size) && received !== entry.size) throw new Error('安装包大小与清单不一致');
+      qqInstallStatus.status = 'validating'; await validateDeb(target, { entry, version: manifest.version, arch: QQ_ARCH });
+      qqInstallStatus.status = 'installing'; const result = await bootstrapQQ({ env: { ...process.env, QQ_VERSION: manifest.version, QQ_DEB_CACHE_DIR: cacheRoot, QQ_FORCE_DOWNLOAD: '0' }, logger: line => log('QQ 网页安装', String(line)) });
+      const installed = await inspectInstalled(path.resolve(process.env.QQ_INSTALL_DIR || '/opt/QQ'), { version: manifest.version, arch: QQ_ARCH, requireHook: true, manifestSha256: fingerprint });
+      if (!installed.valid || !installed.markerValid || !qqVersionMatches(result.version, manifest.version) || result.status === 'retained-previous') throw new Error(`QQ 安装后检查失败：${installed.reason || '没有安装目标版本'}`);
+      await fs.promises.mkdir(DATA, { recursive: true });
+      await fs.promises.writeFile(path.join(DATA, 'qq-web-install.ready'), JSON.stringify({ version: result.version, arch: QQ_ARCH, fingerprint, at: new Date().toISOString() }) + '\n', { mode: 0o600 });
+      qqInstallStatus = { ...qqInstallStatus, ...result, status: 'installed', installed: true, received, error: '' }; return qqInstallSnapshot(fingerprint, manifest.version);
+    } catch (error) { qqInstallStatus = { ...qqInstallStatus, status: 'failed', installed: false, error: String(error.message || 'QQ 安装失败').slice(0, 240) }; throw error; }
+  })();
+  qqInstallPromise = task;
+  try { return sendJson(res, 200, { ok: true, ...(await task) }); }
+  catch (error) { return sendJson(res, Number(error.statusCode) || 422, { ok: false, ...qqInstallSnapshot(), error: qqInstallStatus.error }); }
+  finally { if (qqInstallPromise === task) qqInstallPromise = null; }
+}
+
 const loadFace = createFaceLoader(actionJson);
 const localMedia = createLocalMedia(DATA);
 
@@ -611,6 +708,8 @@ async function handleRequest(req, res) {
     }
     return sendJson(res, 401, { state: 'unauthorized', message: '请先登录' });
   }
+
+  if (p === '/qq/install') return handleQQInstall(req, res);
 
   const mediaFile = /^\/media\/file\/([A-Za-z0-9_-]{32})$/.exec(p);
   if (mediaFile && ['GET', 'HEAD'].includes(req.method)) return localMedia.serve(mediaFile[1], req, res);

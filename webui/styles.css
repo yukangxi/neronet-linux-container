@@ -64,7 +64,9 @@ kbd { font:11px/1.4 var(--mono); color:var(--dim); border:1px solid var(--line);
 .rail-btn span { font-size:10px; font-weight:500; letter-spacing:.4px; }
 .rail-btn.on { color:var(--rail-text); background:var(--rail-active); }
 @media(hover:hover) { .rail-btn:hover:not(:disabled) { color:var(--rail-text); background:var(--rail-hover); } }
-.rail-account { position:relative; width:36px; height:36px; margin-top:16px; display:grid; place-items:center; background:#c4d4b4; color:#203c30; border-radius:50%; font-size:14px; font-weight:650; }
+.rail-account { position:relative; width:36px; height:36px; margin-top:16px; display:grid; place-items:center; background:#c4d4b4; color:#203c30; border-radius:50%; font-size:14px; font-weight:650; overflow:hidden; }
+#meAvatar { position:absolute; inset:0; width:100%; height:100%; min-height:0; padding:0; border:0; border-radius:50%; object-fit:cover; background:var(--panel2); }
+#meInitial { position:relative; z-index:0; }
 .online-dot { position:absolute; bottom:-2px; right:-2px; border:3px solid var(--rail); background:#89998b; width:13px; height:13px; border-radius:50%; }
 .online-dot.on { background:var(--rail-online); }
 #themeBtn .icon { display:none; }
@@ -91,7 +93,10 @@ kbd { font:11px/1.4 var(--mono); color:var(--dim); border:1px solid var(--line);
 #convos { flex:1; min-height:0; overflow-y:auto; padding:0 11px 14px; }
 .item { display:flex; align-items:center; width:100%; min-width:0; gap:12px; min-height:78px; padding:12px 11px; margin:2px 0; border:0; border-radius:12px; text-align:left; background:transparent; font-weight:400; }
 .item.selected { background:var(--selected); }
-.avatar { width:43px; height:43px; flex:0 0 43px; border-radius:15px; display:grid; place-items:center; background:var(--panel2); color:var(--accent); font-size:16px; font-weight:600; overflow:hidden; }
+.avatar { position:relative; width:43px; height:43px; flex:0 0 43px; border-radius:15px; display:grid; place-items:center; background:var(--panel2); color:var(--accent); font-size:16px; font-weight:600; overflow:hidden; }
+.avatar-fallback { position:relative; z-index:0; }
+.avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.avatar.has-photo .avatar-fallback { visibility:hidden; }
 .avatar[data-tone="1"] { background:#dedfcf; color:#495d33; }
 .avatar[data-tone="2"] { background:#eaded3; color:#805a42; }
 .avatar[data-tone="3"] { background:#dce3e3; color:#416067; }
@@ -125,6 +130,8 @@ html[data-theme="dark"] .avatar[data-tone="4"] { background:#443746; color:#dec0
 .welcome-note .icon { width:14px; height:14px; }
 #chatHead { min-height:91px; padding:20px 32px; display:flex; align-items:center; gap:13px; border-bottom:1px solid var(--line); flex:0 0 auto; background:var(--panel); }
 #chatHead .avatar { width:42px; height:42px; flex-basis:42px; }
+html[data-glass="on"] #chatHead,html[data-glass="on"] .composer { background:var(--panel); background:color-mix(in srgb,var(--panel) 84%,transparent); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); }
+html[data-glass="off"] #chatHead,html[data-glass="off"] .composer { background:var(--panel); -webkit-backdrop-filter:none; backdrop-filter:none; }
 .chat-heading { flex:1; min-width:0; }
 #chatName { font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #chatMeta { font-size:11px; color:var(--dim); margin-top:4px; }
@@ -153,7 +160,10 @@ html[data-theme="dark"] .avatar[data-tone="4"] { background:#443746; color:#dec0
 .msg:hover .message-actions,.msg:focus-within .message-actions { opacity:1; pointer-events:auto; }
 .time-group { align-self:center; color:var(--dim); font:10px/1.6 var(--font); padding:10px 12px 1px; }
 .message-reply { padding:7px 9px; margin-bottom:6px; border-left:2px solid currentColor; border-radius:4px; opacity:.8; font-size:11px; white-space:normal; }
-.message-image { display:block; max-width:min(280px,100%); max-height:300px; border-radius:7px; cursor:zoom-in; }
+.media-content { max-width:100%; }
+.message-image { display:block; width:auto; height:auto; max-width:min(420px,100%); max-height:min(55vh,420px); object-fit:contain; border-radius:8px; cursor:zoom-in; }
+.qq-face { display:inline-flex; min-width:32px; min-height:32px; align-items:center; justify-content:center; vertical-align:middle; }
+.qq-face img { display:block; width:32px; height:32px; object-fit:contain; }
 .msg-bubble:has(.message-image) { padding:6px; }
 .message-media { display:block; max-width:100%; width:280px; border-radius:6px; }
 .message-file { display:flex; gap:9px; align-items:center; font-size:12px; }
@@ -240,6 +250,26 @@ body.compact-messages .msg-bubble { padding:7px 12px; }
 .login-card>.eyebrow { font-size:9px; letter-spacing:1.6px; }
 .login-card h2 { font-size:23px; font-weight:600; letter-spacing:-.6px; margin-top:7px; }
 .login-card-intro { color:var(--dim); font-size:11px; margin-top:8px; }
+.qq-install { margin-top:17px; padding:15px; border:1px solid var(--line); border-radius:14px; background:var(--panel2); }
+.qq-install[hidden] { display:none; }
+.qq-install-top,.qq-install-download,.qq-install-file { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.qq-install-top .eyebrow { color:var(--accent); font-size:8px; letter-spacing:1.1px; }
+.qq-install-badge { padding:4px 8px; border:1px solid var(--line); border-radius:99px; color:var(--dim); font-size:9px; white-space:nowrap; }
+.qq-install h3 { margin:13px 0 5px; font-size:15px; font-weight:650; }
+.qq-install p { color:var(--dim); font-size:10px; line-height:1.7; }
+.qq-install-download { margin-top:11px; padding:9px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); font-size:10px; }
+.qq-install-download a { color:var(--accent); font-weight:600; text-decoration:none; }
+.qq-install-download a:hover { text-decoration:underline; }
+.qq-install-file { margin-top:12px; justify-content:flex-start; }
+.qq-install-file button { flex:none; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-size:10px; }
+.qq-install-file span { min-width:0; color:var(--dim); font-size:9px; overflow-wrap:anywhere; }
+.qq-install-start { width:100%; justify-content:center; min-height:38px; margin-top:10px; }
+.qq-install progress { display:block; width:100%; height:7px; margin:13px 0 4px; accent-color:var(--accent); }
+.qq-install progress[hidden] { display:none; }
+.qq-install .qq-install-status { min-height:1.5em; margin-top:9px; color:var(--text); font-size:10px; overflow-wrap:anywhere; }
+.qq-install-status[data-state=error] { color:var(--err); }
+.qq-install .qq-install-note { margin-top:8px; color:var(--dim); font-size:9px; }
+body.qq-install-required .login-card .ltabs, body.qq-install-required .login-card .lpage, body.qq-install-required .login-card .login-security { display:none !important; }
 .ltabs { display:flex; padding:4px; gap:2px; margin:25px 0 24px; border-radius:9px; background:var(--panel2); }
 .ltabs button { min-height:35px; padding:0 4px; font-size:11px; flex:1; border:0; background:transparent; color:var(--dim); border-radius:6px; }
 .ltabs button.on { background:var(--panel); color:var(--text); box-shadow:0 2px 4px #182e1808; }
@@ -525,11 +555,14 @@ html[data-theme="dark"] #qrImg.on, html[data-theme="dark"] #vQrImg.on {
   .chat-head-actions { gap:0; }
   .chat-head-actions>.icon-btn { width:33px; min-width:33px; flex-basis:33px; }
   .chat-head-actions .icon { width:18px; height:18px; }
-  #chatRefresh { display:none; }
+  #chatRefresh { display:inline-flex; }
   #msgs { padding:13px 16px 20px; gap:17px; }
   .msg { max-width:94%; gap:7px; }
   .msg>.avatar { width:26px; height:26px; flex-basis:26px; border-radius:9px; font-size:10px; }
   .msg-bubble { font-size:13px; padding:9px 12px; }
+  .message-image { max-width:min(78vw,360px); max-height:min(42dvh,320px); }
+  .qq-face { min-width:29px; min-height:29px; }
+  .qq-face img { width:29px; height:29px; }
   .msg .who { font-size:10px; }
   .message-actions { opacity:1; pointer-events:auto; position:static; align-self:flex-end; border:0; background:transparent; padding:0; gap:1px; }
   .message-actions button { width:23px; height:26px; min-height:26px; }

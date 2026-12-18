@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * QQ runtime bootstrap. No third-party modules; safe to import in tests.
- * The trust anchor is the checked-in manifest's version/arch/package/size/SHA-256,
- * never the URL. QQ is unpacked into a same-volume staging directory and then
+ * Pinned releases use the manifest's version/arch/package/size/SHA-256; the marked
+ * latest-official release may omit unavailable size/hash and is checked by package metadata. QQ is unpacked into a same-volume staging directory and then
  * published entry-by-entry with a recoverable rollback journal (the install
  * directory itself may be a Docker mount and is never renamed).
  */
@@ -20,8 +20,9 @@ import { fileURLToPath } from 'node:url';
 const execFileProm = promisify(execFileCallback);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_MANIFEST = path.join(HERE, 'qq-versions.json');
+const MB = 1_000_000;
 const MiB = 1024 * 1024;
-const MAX_DEB_SIZE = 300 * MiB;
+const MAX_DEB_SIZE = 300 * MB;
 const RESERVE_BYTES = 64 * MiB;
 const LOCK_NAME = '.neronet-qq-bootstrap.lock';
 const TX_NAME = '.neronet-qq-bootstrap-transaction';
@@ -54,19 +55,35 @@ function safeFilename(value) {
     value === path.basename(value) && !value.includes('..');
 }
 
+function versionMatches(actual, expected) {
+  if (typeof actual !== 'string' || typeof expected !== 'string') return false;
+  if (actual === expected) return true;
+  if (!actual.startsWith(`${expected}-`)) return false;
+  return /^[0-9]+(?:[.+~:-][0-9A-Za-z.+~:-]+)*$/.test(actual.slice(expected.length + 1));
+}
+
 export function validateManifest(manifest, expectedVersion = manifest?.version) {
-  if (!manifest || manifest.schemaVersion !== 1 || typeof manifest.version !== 'string' ||
+  if (!manifest || ![1, 2].includes(manifest.schemaVersion) || typeof manifest.version !== 'string' ||
       manifest.version !== expectedVersion || manifest.package !== 'linuxqq' ||
       !manifest.arch || typeof manifest.arch !== 'object') {
     throw new BootstrapError(`QQ 清单无效或未固定目标版本 ${expectedVersion}`);
   }
+  const releaseManifest = manifest.schemaVersion === 2;
+  const releaseIdOk = /^\d{4,8}$/.test(String(manifest.releaseId || ''));
+  const versionOk = /^\d+\.\d+\.\d+(?:[-+~:.][0-9A-Za-z.+~:-]+)*$/.test(manifest.version);
+  if (manifest.schemaVersion === 2 && (!releaseIdOk || !versionOk || typeof manifest.latestOfficialRelease !== 'boolean')) {
+    throw new BootstrapError('QQ 发行清单版本、发行编号或渠道标记无效');
+  }
   for (const arch of ['amd64', 'arm64']) {
     const entry = manifest.arch[arch];
     if (!entry) continue;
-    if (entry.architecture !== arch || !Number.isSafeInteger(entry.size) ||
-        entry.size < 1 || entry.size > MAX_DEB_SIZE ||
-        !/^[a-f0-9]{64}$/i.test(entry.sha256 ?? '') || !safeFilename(entry.filename) ||
-        !Array.isArray(entry.urls) || entry.urls.some((url) => typeof url !== 'string')) {
+    const sizeOk = releaseManifest ? (entry.size == null || (Number.isSafeInteger(entry.size) && entry.size > 0)) : Number.isSafeInteger(entry.size) && entry.size > 0;
+    const hashOk = releaseManifest ? (entry.sha256 == null || /^[a-f0-9]{64}$/i.test(entry.sha256)) : /^[a-f0-9]{64}$/i.test(entry.sha256 ?? '');
+    const officialUrls = manifest.schemaVersion === 2 && Array.isArray(entry.urls) && entry.urls.length > 0 &&
+      entry.urls.every((value) => { try { const url = new URL(value); return url.protocol === 'https:' && url.hostname === 'qqdl.gtimg.cn' && url.pathname.endsWith('/' + entry.filename); } catch { return false; } });
+    if (entry.architecture !== arch || !sizeOk || (entry.size != null && entry.size > MAX_DEB_SIZE) ||
+        !hashOk || !safeFilename(entry.filename) || !Array.isArray(entry.urls) ||
+        entry.urls.some((url) => typeof url !== 'string') || (manifest.schemaVersion === 2 && !officialUrls)) {
       throw new BootstrapError(`QQ 清单中的 ${arch} 项无效`);
     }
   }
@@ -134,18 +151,18 @@ async function sha256File(filename) {
 
 export async function validateDeb(filename, { entry, version, arch, packageName = 'linuxqq', runCommand = runCommandDefault, inspectPackage = inspectDeb } = {}) {
   const fileStat = await stat(filename);
-  if (!fileStat.isFile() || fileStat.size > MAX_DEB_SIZE) {
+  if (!fileStat.isFile() || fileStat.size <= 0 || fileStat.size > MAX_DEB_SIZE) {
     throw new BootstrapError(`QQ deb 大小超出允许范围：${fileStat.size}`);
   }
-  if (fileStat.size !== entry.size) {
+  if (Number.isSafeInteger(entry.size) && fileStat.size !== entry.size) {
     throw new BootstrapError(`QQ deb 字节数不匹配：期望 ${entry.size}，实际 ${fileStat.size}`, { expectedSize: entry.size, actualSize: fileStat.size });
   }
   const actualHash = await sha256File(filename);
-  if (actualHash.toLowerCase() !== entry.sha256.toLowerCase()) {
+  if (entry.sha256 && actualHash.toLowerCase() !== entry.sha256.toLowerCase()) {
     throw new BootstrapError(`QQ deb SHA-256 不匹配：期望 ${entry.sha256}，实际 ${actualHash}`, { expectedSha256: entry.sha256, actualSha256: actualHash });
   }
   const metadata = await inspectPackage(filename, { runCommand });
-  if (metadata.package !== packageName || metadata.architecture !== arch || metadata.version !== version) {
+  if (metadata.package !== packageName || metadata.architecture !== arch || !versionMatches(metadata.version, version)) {
     throw new BootstrapError(`QQ deb 元数据不匹配：${metadata.package}/${metadata.version}/${metadata.architecture}`, {
       expectedPackage: packageName, expectedVersion: version, expectedArch: arch,
       actualPackage: metadata.package, actualVersion: metadata.version, actualArch: metadata.architecture,
@@ -175,7 +192,7 @@ async function checkAppTree(installDir, { version, arch, requireHook = true, man
       return { valid: false, reason: 'version.json 格式不符合实际包格式' };
     }
     const pkg = await readJson(packageFile);
-    if (version && pkg.version !== version) return { valid: false, reason: `QQ package.json 版本为 ${pkg.version}` };
+    if (version && !versionMatches(pkg.version, version)) return { valid: false, reason: `QQ package.json 版本为 ${pkg.version}` };
     const elfArch = await readElf(qq);
     if (elfArch !== arch) return { valid: false, reason: `QQ ELF 架构为 ${elfArch ?? 'unknown'}，期望 ${arch}` };
     if (requireHook) {
@@ -186,10 +203,11 @@ async function checkAppTree(installDir, { version, arch, requireHook = true, man
       await access(path.resolve(appDir, HOOK_ENTRY), FS.R_OK);
     }
     const marker = await readJson(path.join(installDir, '.installed.json')).catch(() => null);
-    const markerValid = marker?.schemaVersion === 1 && marker.version === version &&
-      marker.architecture === arch && marker.package === 'linuxqq' &&
-      (marker.adopted === true || (typeof manifestSha256 === 'string' &&
-        marker.sha256 === manifestSha256 && marker.manifestSha256 === manifestSha256));
+    const markerValid = marker?.schemaVersion === 1 && versionMatches(marker.version, version) &&
+      marker.version === pkg.version && marker.architecture === arch && marker.package === 'linuxqq' &&
+      (marker.adopted === true || (typeof marker.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(marker.sha256) &&
+        typeof manifestSha256 === 'string' && marker.manifestSha256 === manifestSha256 &&
+        (!marker.sha256Expected || marker.sha256 === marker.sha256Expected)));
     return { valid: true, arch, version: pkg.version, marker, markerValid, packageJson: pkg };
   } catch (error) {
     return { valid: false, reason: error.message };
@@ -376,18 +394,35 @@ async function runCommandDefault(command, args, options = {}) {
   }
 }
 
-async function curlDownload(url, destination, { remainingMs, runCommand = runCommandDefault } = {}) {
-  const timeoutSec = Math.max(1, Math.ceil(remainingMs / 1000));
-  const { stdout } = await runCommand('curl', [
-    '--location', '--silent', '--show-error', '--output', destination,
-    '--write-out', '%{http_code}', '--connect-timeout', String(Math.min(15, timeoutSec)),
-    '--max-time', String(timeoutSec), '--max-filesize', String(MAX_DEB_SIZE), url,
-  ]);
-  const status = Number(stdout.trim().slice(-3)) || 0;
-  return { status };
+async function streamDownload(url, destination, { remainingMs, logger = defaultLogger } = {}) {
+  const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(Math.max(1, remainingMs)) });
+  if (response.status !== 200) { await response.body?.cancel().catch(() => {}); return { status: response.status }; }
+  const declaredLength = Number(response.headers.get('content-length')) || 0;
+  if (declaredLength > MAX_DEB_SIZE) { await response.body?.cancel().catch(() => {}); throw new BootstrapError('QQ 下载包超过 300 MB 限制'); }
+  if (!response.body) throw new BootstrapError('QQ 下载响应没有文件内容');
+  let received = 0; let lastPercent = -5; let lastBytes = 0;
+  const file = await open(destination, 'wx', 0o600);
+  try {
+    for await (const value of response.body) {
+      const chunk = Buffer.from(value); received += chunk.length;
+      if (received > MAX_DEB_SIZE) throw new BootstrapError('QQ 下载包超过 300 MB 限制');
+      await file.writeFile(chunk);
+      if (declaredLength > 0) {
+        const percent = Math.min(100, Math.floor((received / declaredLength * 100) / 5) * 5);
+        if (percent > lastPercent) { lastPercent = percent; logger(`QQ 下载进度：${percent}% (${(received / 1_000_000).toFixed(1)} MB / ${(declaredLength / 1_000_000).toFixed(1)} MB)`); }
+      } else if (received - lastBytes >= 16 * MiB) {
+        lastBytes = received; logger(`QQ 下载进度：已接收 ${(received / 1_000_000).toFixed(1)} MB`);
+      }
+    }
+    await file.sync();
+  } catch (error) {
+    await rm(destination, { force: true }).catch(() => {});
+    throw error;
+  } finally { await file.close(); }
+  return { status: response.status };
 }
 
-async function downloadUrl(source, destination, { deadline, now = Date.now, runCommand = runCommandDefault, fetchSource, sleep = delay, retryDelaysMs = [5000, 15000, 45000], records = [] } = {}) {
+async function downloadUrl(source, destination, { deadline, now = Date.now, runCommand = runCommandDefault, fetchSource, sleep = delay, retryDelaysMs = [5000, 15000, 45000], records = [], logger = defaultLogger } = {}) {
   let lastError;
   const attempts = retryDelaysMs.length + 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -398,7 +433,7 @@ async function downloadUrl(source, destination, { deadline, now = Date.now, runC
     try {
       response = fetchSource
         ? await fetchSource(source, destination, { remainingMs, attempt })
-        : await curlDownload(source.url, destination, { remainingMs, runCommand });
+        : await streamDownload(source.url, destination, { remainingMs, logger });
     } catch (error) {
       lastError = error;
       records.push({ source: source.name, url: sanitizedUrl(source.url), status: 0, message: error.message });
@@ -409,7 +444,7 @@ async function downloadUrl(source, destination, { deadline, now = Date.now, runC
       continue;
     }
     const status = Number(response?.status) || 0;
-    if (status === 200) return { destination, status };
+    if (status === 200) { logger('QQ 下载传输完成'); return { destination, status }; }
     lastError = new BootstrapError(`下载源返回 HTTP ${status || '无响应'}`, { source: source.name, status, url: sanitizedUrl(source.url) });
     records.push({ source: source.name, url: sanitizedUrl(source.url), status, message: lastError.message });
     if (status >= 500 || status === 0) {
@@ -466,6 +501,7 @@ async function acquireDeb({ sources, entry, version, arch, dataDir, inspectOptio
           deadline, now: options.now, runCommand: inspectOptions.runCommand,
           fetchSource: options.fetchSource, sleep: options.sleep,
           retryDelaysMs: options.retryDelaysMs, records,
+          logger,
         });
         const verified = await validateDeb(temporary, { entry, version, arch, ...inspectOptions });
         logger('QQ 校验通过');
@@ -508,15 +544,16 @@ export async function preflightSpace({ dataDir, installDir, entry, manifest, ins
   const dataFree = await getFreeBytes(dataDir);
   const installFree = await getFreeBytes(installDir);
   const unpacked = installedSizeKB ? installedSizeKB * 1024 : 900 * MiB;
-  const minimum = (manifest.minFreeMB ?? 0) * MiB;
+  const packageSize = Number.isSafeInteger(entry.size) ? entry.size : 0;
+  const minimum = (manifest.minFreeMB ?? 0) * MB;
   if (await sameFilesystem(dataDir, installDir)) {
-    const needed = Math.max(minimum, entry.size + unpacked + RESERVE_BYTES);
-    if (dataFree < BigInt(Math.ceil(needed))) throw new BootstrapError(`QQ 空间不足：需要至少 ${Math.ceil(needed / MiB)} MiB，剩余 ${Math.floor(Number(dataFree) / MiB)} MiB`);
+    const needed = Math.max(minimum, packageSize + unpacked + RESERVE_BYTES);
+    if (dataFree < BigInt(Math.ceil(needed))) throw new BootstrapError(`QQ 空间不足：需要至少 ${(needed / MB).toFixed(1)} MB，剩余 ${(Number(dataFree) / MB).toFixed(1)} MB`);
   } else {
-    const dataNeed = Math.max(minimum, entry.size + RESERVE_BYTES);
+    const dataNeed = Math.max(minimum, packageSize + RESERVE_BYTES);
     const installNeed = Math.max(minimum, unpacked + RESERVE_BYTES);
-    if (dataFree < BigInt(Math.ceil(dataNeed))) throw new BootstrapError(`QQ 下载缓存空间不足：至少需要 ${Math.ceil(dataNeed / MiB)} MiB`);
-    if (installFree < BigInt(Math.ceil(installNeed))) throw new BootstrapError(`QQ 安装卷空间不足：至少需要 ${Math.ceil(installNeed / MiB)} MiB`);
+    if (dataFree < BigInt(Math.ceil(dataNeed))) throw new BootstrapError(`QQ 下载缓存空间不足：至少需要 ${(dataNeed / MB).toFixed(1)} MB`);
+    if (installFree < BigInt(Math.ceil(installNeed))) throw new BootstrapError(`QQ 安装卷空间不足：至少需要 ${(installNeed / MB).toFixed(1)} MB`);
   }
 }
 
@@ -534,7 +571,7 @@ async function getOriginalMain(appDir) {
   return current.main;
 }
 
-async function installHookAndMarker(installDir, { hookPath, version, arch, sha256, adopted = false, source = null }) {
+async function installHookAndMarker(installDir, { hookPath, version, arch, sha256, manifestSha256 = sha256, sha256Expected = sha256, adopted = false, source = null }) {
   const appDir = path.join(installDir, 'resources', 'app');
   const packagePath = path.join(appDir, 'package.json');
   const pkg = await readJson(packagePath);
@@ -569,14 +606,14 @@ async function installHookAndMarker(installDir, { hookPath, version, arch, sha25
   const installedAt = isoNow();
   const installed = {
     schemaVersion: 1, package: 'linuxqq', version, architecture: arch,
-    sha256: adopted ? null : sha256, manifestSha256: adopted ? null : sha256,
-    adopted, source, installedAt,
+    sha256: adopted ? null : sha256, manifestSha256: adopted ? null : manifestSha256,
+    sha256Expected: adopted ? null : sha256Expected, adopted, source, installedAt,
   };
   await atomicWrite(path.join(installDir, '.installed.json'), `${JSON.stringify(installed, null, 2)}\n`);
   return { originalMain, installed };
 }
 
-async function extractAndPublish(debPath, installDir, { version, arch, entry, verified, hookPath, runCommand, logger, source }) {
+async function extractAndPublish(debPath, installDir, { version, arch, entry, verified, manifestSha256, hookPath, runCommand, logger, source }) {
   const stage = path.join(installDir, `${STAGE_PREFIX}${randomUUID()}`);
   const unpackRoot = path.join(stage, 'unpack');
   const stagedQQ = path.join(unpackRoot, 'opt', 'QQ');
@@ -587,7 +624,7 @@ async function extractAndPublish(debPath, installDir, { version, arch, entry, ve
     await runCommand('dpkg-deb', ['-x', debPath, unpackRoot]);
     const stagedCheck = await checkAppTree(stagedQQ, { version, arch, requireHook: false });
     if (!stagedCheck.valid) throw new BootstrapError(`解包后 QQ 自检失败：${stagedCheck.reason}`);
-    await installHookAndMarker(stagedQQ, { hookPath, version, arch, sha256: verified.sha256, source });
+    await installHookAndMarker(stagedQQ, { hookPath, version, arch, sha256: verified.sha256, manifestSha256, sha256Expected: entry.sha256, source });
     const finalCheck = await checkAppTree(stagedQQ, { version, arch, requireHook: true });
     if (!finalCheck.valid) throw new BootstrapError(`hook 安装后 QQ 自检失败：${finalCheck.reason}`);
     for (const name of await readdir(stagedQQ)) await rename(path.join(stagedQQ, name), path.join(stagedContent, name));
@@ -617,9 +654,12 @@ export async function bootstrapQQ(options = {}) {
   };
   const dataDir = path.resolve(env.QQ_DATA || '/data');
   const installDir = path.resolve(env.QQ_INSTALL_DIR || '/opt/QQ');
-  const requestedVersion = env.QQ_VERSION || '3.2.36-55173';
+  const requestedVersion = env.QQ_VERSION || '3.2.36-55539';
   const manifestFile = env.QQ_BOOTSTRAP_MANIFEST || DEFAULT_MANIFEST;
-  const arch = normalizeArch(options.arch ?? process.arch);
+  logger('QQ 开始检测系统架构');
+  const detectedArch = options.arch ?? process.arch;
+  const arch = normalizeArch(detectedArch);
+  logger(`QQ 当前架构：${arch}`);
   const hookPath = path.resolve(env.QQ_HOOK_PATH || '/opt/neronet-login/hook.js');
   const cacheDirs = env.QQ_DEB_CACHE_DIR
     ? env.QQ_DEB_CACHE_DIR.split(path.delimiter).filter(Boolean).map((p) => path.resolve(p))
@@ -637,13 +677,14 @@ export async function bootstrapQQ(options = {}) {
     manifest = await loadManifest(manifestFile, requestedVersion);
     entry = manifest.arch[arch];
     if (!entry) throw new BootstrapError(`QQ 清单没有 ${arch} 包`);
+    const releaseFingerprint = entry.sha256 || createHash('sha256').update(await readFile(manifestFile)).digest('hex');
     await mkdir(dataDir, { recursive: true });
     await mkdir(installDir, { recursive: true });
     releaseLock = await acquireLock(installDir, { waitMs: options.lockWaitMs ?? 180_000, sleep, now: clock });
     await recoverTransaction(installDir, logger);
     await removeStageDirs(installDir);
     const prior = await checkAppTree(installDir, {
-      version: requestedVersion, arch, requireHook: true, manifestSha256: entry.sha256,
+      version: requestedVersion, arch, requireHook: true, manifestSha256: releaseFingerprint,
     });
     const force = env.QQ_FORCE_DOWNLOAD === '1';
     if (!force && prior.valid && prior.markerValid) {
@@ -654,7 +695,7 @@ export async function bootstrapQQ(options = {}) {
     const legacy = await checkAppTree(installDir, {
       version: requestedVersion, arch, requireHook: false,
     });
-    if (!force && legacy.valid && legacy.version === requestedVersion &&
+    if (!manifest.latestOfficialRelease && !force && legacy.valid && legacy.version === requestedVersion &&
         (!prior.valid || !prior.markerValid)) {
       logger('QQ 检测到同版本旧卷，采用现有安装并补齐 hook/marker');
       const adoption = {
@@ -685,17 +726,18 @@ export async function bootstrapQQ(options = {}) {
       installedSizeKB: packageInfo.verified.metadata.installedSizeKB,
       getFreeBytes: options.getFreeBytes,
     });
-    logger(`QQ 解包到同卷暂存区：${packageInfo.verified.metadata.installedSizeKB} KiB`);
+    logger(`QQ 解包到同卷暂存区：${(packageInfo.verified.metadata.installedSizeKB * 1024 / 1_000_000).toFixed(1)} MB`);
+    const installedVersion = packageInfo.verified.metadata.version;
     const installed = await extractAndPublish(packageInfo.filename, installDir, {
-      version: requestedVersion, arch, entry, verified: packageInfo.verified,
+      version: installedVersion, arch, entry, verified: packageInfo.verified, manifestSha256: releaseFingerprint,
       hookPath, runCommand, logger, source: packageInfo.url,
     });
     const after = await checkAppTree(installDir, {
-      version: requestedVersion, arch, requireHook: true, manifestSha256: entry.sha256,
+      version: requestedVersion, arch, requireHook: true, manifestSha256: releaseFingerprint,
     });
     if (!after.valid || !after.markerValid) throw new BootstrapError(`QQ 发布后检查失败：${after.reason ?? '安装 marker 无效'}`);
-    logger(`QQ 安装完成：版本 ${requestedVersion}（${arch}）`);
-    result = { status: 'installed', version: requestedVersion, architecture: arch, source: packageInfo.source, installedAt: installed.installedAt };
+    logger(`QQ 安装完成：版本 ${installedVersion}（${arch}）`);
+    result = { status: 'installed', version: installedVersion, architecture: arch, source: packageInfo.source, installedAt: installed.installedAt };
     return result;
   } catch (error) {
     failure = error instanceof BootstrapError ? error : new BootstrapError(error.message, { cause: error });

@@ -1,8 +1,8 @@
 # NeroNet Linux 容器镜像（网页登录辅助）
 
-本镜像基于 [NeroNet v2.3.0](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.0)，提供网页扫码登录、账号密码登录和消息收发。支持 Linux amd64 和 arm64。
+本镜像基于 [NeroNet v2.3.1](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.1)，提供网页扫码登录、账号密码登录和消息收发。支持 Linux amd64 和 arm64。
 
-[快速开始](#快速开始) · [QQ 下载失败时手动安装](docs/qq-manual-install.md) · [2.3.0 更新说明](CHANGELOG-2.3.0.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
+[快速开始](#快速开始) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [2.3.1 更新说明](CHANGELOG-2.3.1.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
 
 NeroNet 本体、QQ 客户端、OneBot 实现均未改动。**协议端仍由 NeroNet 自带控制台（容器 5099）负责**——
 OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对接，都在那个控制台里配置；
@@ -11,8 +11,8 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 | 项 | 内容 |
 | --- | --- |
 | 上游项目 | <https://github.com/RinkaSK/NeroNet> |
-| 本地构建标签 | amd64：`neronet:2.3.0-linux-amd64`<br>arm64：`neronet:2.3.0-linux-arm64`；由源码构建脚本生成 |
-| [已发布 GHCR 镜像](https://github.com/yukangxi/neronet-linux-container/pkgs/container/neronet-linux-container) | 多架构 `ghcr.io/yukangxi/neronet-linux-container:2.3.0`，另有滚动标签 `latest`<br>单架构 `2.3.0-linux-amd64`、`2.3.0-linux-arm64` |
+| 本地构建标签 | amd64：`neronet:2.3.1-linux-amd64`<br>arm64：`neronet:2.3.1-linux-arm64`；由源码构建脚本生成 |
+| [已发布 GHCR 镜像](https://github.com/yukangxi/neronet-linux-container/pkgs/container/neronet-linux-container) | 多架构 `ghcr.io/yukangxi/neronet-linux-container:2.3.1`，滚动标签 `latest` 也指向 2.3.1；单架构 `2.3.1-linux-amd64`、`2.3.1-linux-arm64`。旧版多架构 `2.3.0` 标签仍可用 |
 | 历史 GHCR 镜像 | amd64：`ghcr.io/yukangxi/neronet-linux-container:2.2.2`<br>arm64：`ghcr.io/yukangxi/neronet-linux-container:2.2.2-arm64`；均为历史 2.2.2 版本 |
 | 版本说明 | 每个版本一份更新记录，见下方「版本更新记录」 |
 | 支持平台 | `linux/amd64` → 标签后缀 `-linux-amd64`；`linux/arm64` → 标签后缀 `-linux-arm64`。均为 64 位，不提供 32 位镜像（arm64 QQ 需在真实 arm64 机器上验证，见「已知限制」） |
@@ -22,6 +22,7 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 
 | 版本 | 主要变化 | 更新说明 |
 | --- | --- | --- |
+| 2.3.1 | 升级 NeroNet；固定官方发行摘要；QQ 下载、安装与容量进度统一显示 MB | [CHANGELOG-2.3.1.md](CHANGELOG-2.3.1.md) |
 | 2.3.0 | 上游升级、镜像瘦身并移除 VNC；QQ 启动时校验安装、支持离线包缓存；新版消息工作台与日志转发 | [CHANGELOG-2.3.0.md](CHANGELOG-2.3.0.md) |
 | 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启；**新增 `linux/arm64` 镜像** | [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md) |
 | 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [CHANGELOG-2.2.0.md](CHANGELOG-2.2.0.md) |
@@ -31,6 +32,7 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 
 - **网页完成 QQ 登录**：手机 QQ 扫码、账号密码、本机记录一键登录都在浏览器里完成；
   人机验证与新设备确认同样在页面上完成，验证通过后自动继续登录。
+- **网页首次安装 QQ**：容器启动时先提供登录页，再自动安装 QQ。腾讯下载源不可用时，网页登录后可下载当前架构的官方 .deb 并上传；页面显示进度、校验和安装状态，失败后可重试。当前官方链接没有可用的文件大小与 SHA-256 清单，安装器会核对包名、版本系列、架构和 Debian 元数据，并计算实际文件摘要。
 - **访问密码保护**：页面自带密码登录（scrypt 哈希 + HMAC 签名 Cookie），首次启动自动生成。
   初始密码写在 `/data/webui-initial-password.txt`，登录进入聊天界面后可在右上角「设置」里查看、修改；改过密码后该文件自动删除。
   **首次启动会在 `docker logs` 中输出网页访问密码**；首次登录前，网页访问页面也会显示初始密码提示，登录成功后提示消失。
@@ -62,6 +64,8 @@ Docker 会为当前主机自动选择 amd64 或 arm64 镜像。请从以下两�
 
 在 [docker-compose.yml](docker-compose.yml) 所在目录执行以下命令。现有 Compose 部署升级前请备份数据卷，沿用原项目目录、项目名和卷名。
 
+GHCR 已发布 2.3.1 多架构镜像，上面的 `pull` 命令可直接使用；Docker 会自动选择 amd64 或 arm64。若使用本地默认构建标签，可运行 `NERONET_IMAGE=neronet:2.3.1-linux-amd64 docker compose up -d --pull never neronet`；arm64 使用 `neronet:2.3.1-linux-arm64`。
+
 ```bash
 docker compose pull neronet
 docker compose up -d neronet
@@ -70,7 +74,7 @@ docker compose logs --tail 100 -f neronet
 
 ### 方式二 · Docker Run
 
-若使用[本地构建](#从源码构建)，将最后一行换成 `neronet:2.3.0-linux-amd64` 或 `neronet:2.3.0-linux-arm64`。
+若使用[本地构建](#从源码构建)，将最后一行换成 `neronet:2.3.1-linux-amd64` 或 `neronet:2.3.1-linux-arm64`。
 
 ```bash
 docker run -d --name neronet \
@@ -81,7 +85,7 @@ docker run -d --name neronet \
   -v neronet-data:/data \
   -v neronet-qq:/opt/QQ \
   -v neronet-native:/opt/neronet/NeroNet/native \
-  ghcr.io/yukangxi/neronet-linux-container:2.3.0
+  ghcr.io/yukangxi/neronet-linux-container:2.3.1
 ```
 
 ### 首次登录与升级
@@ -158,7 +162,7 @@ docker logs neronet | grep 访问密码
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `QQ_VERSION` | `3.2.36-55173` | 必须与镜像内的 [QQ 清单](qq-versions.json) 一致 |
+| `QQ_VERSION` | `3.2.36` | 必须与镜像内的 [QQ 清单](qq-versions.json) 版本字段一致；当前锁定 3.2.36 系列 |
 | `QQ_DEB_CACHE_DIR` | `/data/qq-cache` | [手动上传 deb](docs/qq-manual-install.md) 的缓存目录。多个目录用 `:` 分隔 |
 | `NERONET_UID` / `NERONET_GID` | `1000` / `1000` | 入口完成初始化后的运行用户和组，需有权读写持久化数据 |
 | `QQ_WEB_PASSWORD` | 空 | 首次启动时用来生成访问密码；不设则随机生成，并打印在首次容器日志里、同时写入 `/data/webui-initial-password.txt` |
@@ -200,7 +204,7 @@ Docker 健康状态仅说明网页服务可以响应。先查看 `/data/bot/star
 
 ## 从源码构建
 
-当前构建以 `ubuntu:24.04` 为基础，下载上游 NeroNet 2.3.0 官方发行包并校验固定 SHA-256，
+当前构建以 `ubuntu:24.04` 为基础，下载上游 NeroNet 2.3.1 官方发行包并校验固定 SHA-256，
 无需提前构建 NeroNet 基础镜像或准备 QQ 安装包。镜像不打包 QQ 客户端；容器启动时按可信清单下载、校验并安装到 `/opt/QQ` 持久化卷。
 
 ```bash
@@ -209,15 +213,15 @@ cd neronet-linux-container
 ./scripts/build.sh
 ```
 
-脚本默认 `VERSION=2.3.0`、`BASE_IMAGE=ubuntu:24.04`；`PLATFORM` 默认跟随 Docker 服务端架构。
+脚本默认 `VERSION=2.3.1`、`BASE_IMAGE=ubuntu:24.04`；`PLATFORM` 默认跟随 Docker 服务端架构。
 未指定 `IMAGE` 时，脚本按平台自动命名：
 
 | `PLATFORM` | 基本镜像默认标签 |
 | --- | --- |
-| `linux/amd64` | `neronet:2.3.0-linux-amd64` |
-| `linux/arm64` | `neronet:2.3.0-linux-arm64` |
+| `linux/amd64` | `neronet:2.3.1-linux-amd64` |
+| `linux/arm64` | `neronet:2.3.1-linux-arm64` |
 
-两种本地基本镜像均已完成构建与隔离完整性校验；amd64 为 1,076,075,195 字节，arm64 为 1,088,706,596 字节（Docker inspect 口径）。arm64 校验在 amd64 主机的 QEMU 环境中完成，QQ 真机登录仍待验收。详细校验和本地镜像清理结果见 [镜像优化与整理记录](docs/image-optimization.md#镜像整理与双架构校验记录)。
+已完成构建与隔离完整性校验的 2.3.0 基本镜像，amd64 为 1,076,075,195 字节，arm64 为 1,088,706,596 字节（Docker inspect 口径）。2.3.1 的构建结果与 QQ 测试卷验证见本次更新记录。arm64 QQ 真机登录仍待验收。详细历史校验见 [镜像优化与整理记录](docs/image-optimization.md#镜像整理与双架构校验记录)。
 
 显式选择平台构建（每次生成对应架构的独立镜像）：
 
@@ -231,16 +235,16 @@ PLATFORM=linux/arm64 ./scripts/build.sh
 默认使用上游 LGPL FFmpeg。需要 Ubuntu 发行版的 FFmpeg/ffprobe 及其额外编码器时，可选完整媒体版本；中间 `runtime-base` 目标与完整媒体版本使用额外后缀，避免覆盖基本标签：
 
 ```bash
-# amd64 中间层：neronet:2.3.0-linux-amd64-runtime-base
+# amd64 中间层：neronet:2.3.1-linux-amd64-runtime-base
 PLATFORM=linux/amd64 BUILD_TARGET=runtime-base ./scripts/build.sh
 
-# amd64 完整媒体版本：neronet:2.3.0-linux-amd64-distribution
+# amd64 完整媒体版本：neronet:2.3.1-linux-amd64-distribution
 PLATFORM=linux/amd64 FFMPEG_VARIANT=distribution ./scripts/build.sh
 ```
 
 `FFMPEG_VARIANT=distribution` 未显式指定 `IMAGE` 时，脚本自动追加 `-distribution`；同时选择 `runtime-base` 时为 `-runtime-base-distribution`。arm64 变体使用相同规则，将平台改为 `linux/arm64`、标签中的 `linux-amd64` 改为 `linux-arm64`。自定义 `IMAGE` 时也应保留架构与变体后缀。
 
-Compose 默认使用 GHCR 多架构标签 `ghcr.io/yukangxi/neronet-linux-container:2.3.0`，Docker 会选择匹配的架构。若要运行本地构建标签，可设置 `NERONET_IMAGE=neronet:2.3.0-linux-amd64`（或在 arm64 上使用 `neronet:2.3.0-linux-arm64`）；使用 `docker compose config --images` 核对解析结果。
+Compose 默认使用 GHCR 多架构标签 `ghcr.io/yukangxi/neronet-linux-container:2.3.1`，Docker 会选择匹配的架构。若要运行本地构建标签，可设置 `NERONET_IMAGE=neronet:2.3.1-linux-amd64`（或在 arm64 上使用 `neronet:2.3.1-linux-arm64`）；使用 `docker compose config --images` 核对解析结果。
 
 ## 目录结构
 

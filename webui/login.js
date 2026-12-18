@@ -7,8 +7,11 @@ function busy(on, text) {
   document.body.style.overflow = on ? 'hidden' : '';
 }
 
-async function fetchMe() {
-  const r = await api('get_login_info');
+let identityRequest=0, identityController=null;
+function beginIdentityRequest(){identityController?.abort();const controller=new AbortController();identityController=controller;return{request:++identityRequest,controller};}
+function identityCurrent(request){return request===identityRequest;}
+async function fetchMe(signal) {
+  const r = await api('get_login_info',{}, {signal});
   if (r && r.status === 'ok' && r.data) return r.data;
   return null;
 }
@@ -23,12 +26,16 @@ function showMain(data) {
 }
 
 async function enterMain() {
+  const {request,controller}=beginIdentityRequest();
   busy(true, '登录成功，正在打开你的聊天…');
   for (let i = 0; i < 30; i++) {
-    const data = await fetchMe();
+    const data = await fetchMe(controller.signal);
+    if (!identityCurrent(request)) return;
     if (data) { showMain(data); return; }
     await sleep(800);
+    if (!identityCurrent(request)) return;
   }
+  if (!identityCurrent(request)) return;
   busy(false);
   showLogin(true);
   setPwdState('登录成功，但账号信息读取较慢，请点「刷新」。', 'warn');
@@ -39,12 +46,15 @@ async function enterMain() {
    统一走 /qq/status：一次请求、2.5 秒短超时，拿的是登录代理自己记的登录事件，
    不会再因为转发接口慢/刚启动而把「已登录」误判成「未登录」。 */
 async function loadMe(attempts = 5) {
+  const {request,controller}=beginIdentityRequest();
   let st = null;
   for (let i = 0; i < 3; i++) {
-    const s = await qqApi('status', {});
+    const s = await qqApi('status', {}, 'GET', {signal:controller.signal});
+    if (!identityCurrent(request)) return false;
     if (s && s.ok && s.qq) { st = s.qq; break; }
     if (i < 2) await sleep(600);
   }
+  if (!identityCurrent(request)) return false;
   if (!st || !st.reachable) {
     me = null;
     setMe('QQ 消息', '正在连接 QQ…', false);
@@ -60,10 +70,12 @@ async function loadMe(attempts = 5) {
   }
   busy(true, '正在打开你的聊天…');
   for (let i = 0; i < attempts; i++) {
-    const data = await fetchMe();
+    const data = await fetchMe(controller.signal);
+    if (!identityCurrent(request)) return false;
     if (data) { showMain(data); return true; }
     if (i + 1 < attempts) await sleep(1000);
   }
+  if (!identityCurrent(request)) return false;
   busy(false);
   me = null;
   setMe('QQ 消息', '已登录，等待读取账号信息…', false);
@@ -240,13 +252,15 @@ function paintQr(j) {
 }
 
 async function loadQr(fresh) {
+  const request=++qrRequest;qrController?.abort();const controller=new AbortController();qrController=controller;
   const btn = $('#refreshShot');
   const restore = btnBusy(btn, '正在获取…');
   setState('#shotState', '', '');
   try {
     for (let i = 0; i < 21; i++) {
-      const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' : '?t=') + Date.now(), { cache: 'no-store' });
+      const r = await fetch(BASE + 'qr.json' + (fresh ? '?fresh=1&t=' : '?t=') + Date.now(), { cache: 'no-store', signal:controller.signal });
       const j = await r.json();
+      if(request!==qrRequest)return;
       if (paintQr(j)) {
         qrLoaded = true;
         qrBase = shotState.textContent;
@@ -261,14 +275,14 @@ async function loadQr(fresh) {
       fresh = false;
     }
   } catch (e) {
-    setState('#shotState', '网络不太顺畅，请稍后重试', 'err');
+    if(request===qrRequest)setState('#shotState', '网络不太顺畅，请稍后重试', 'err');
   } finally {
-    restore();
+    if(request===qrRequest){qrController=null;restore();}
   }
 }
 
 /* 二维码等待：剩余秒数显示 + 过期自动换码 + 扫码成功自动进入（与 NapCat 的扫码体验一致） */
-let qrWait = null, qrTick = null, qrDeadline = 0, qrBase = '', qrAutoReload = 0;
+let qrWait = null, qrTick = null, qrDeadline = 0, qrBase = '', qrAutoReload = 0, qrRequest = 0, qrController = null;
 function stopQrWait() {
   if (qrWait) { clearInterval(qrWait); qrWait = null; }
   if (qrTick) { clearInterval(qrTick); qrTick = null; }
@@ -892,13 +906,16 @@ function loginOk() {
 }
 
 /* ---------- 快捷登录 ---------- */
-let quickLoaded = false;
+let quickLoaded = false, quickRequest = 0, quickController = null;
 async function loadQuick(force) {
   if (quickLoaded && !force) return;
   quickLoaded = true;
+  const request=++quickRequest;quickController?.abort();const controller=new AbortController();quickController=controller;
   const box = $('#quickList');
   box.innerHTML = '<div class="hint loading">正在读取本机账号…</div>';
-  const r = await qqApi('quick_list', {});
+  const r = await qqApi('quick_list', {}, 'POST', {signal:controller.signal});
+  if(request!==quickRequest)return;
+  quickController=null;
   const list = (r && r.ok && Array.isArray(r.list)) ? r.list : [];
   box.replaceChildren();
   if (!list.length) {
@@ -909,7 +926,7 @@ async function loadQuick(force) {
   for (const it of list) {
     const row = document.createElement('div');
     row.className = 'item';
-    row.appendChild(avatarNode(it.nickName || it.uin));
+    row.appendChild(avatarNode(it.nickName || it.uin,it.uin,it.uin));
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.innerHTML = '<div class="name">' + esc(it.nickName || it.uin) + '</div><div class="id">' + esc(it.uin) + '</div>';

@@ -9,11 +9,21 @@ const id = value => {
   return String(value);
 };
 const user = u => ({ ...u, user_id: u.user_id ?? u.id, nickname: u.user_displayname || u.user_name || u.nick || u.name || u.nickname, remark: u.user_remark || u.remark });
-const group = g => ({ ...g, group_id: g.id, group_name: g.name || g.id });
+const group = g => {
+  const groupId = g.group_id ?? g.guild_id ?? g.id;
+  return { ...g, group_id: groupId, group_name: g.group_name ?? g.guild_name ?? g.name ?? groupId };
+};
 
 const ob12Names = {
   get_login_info: 'get_self_info', get_stranger_info: 'get_user_info', get_version_info: 'get_version',
+  get_group_list: 'get_guild_list', get_group_info: 'get_guild_info',
+  get_group_member_info: 'get_guild_member_info', get_group_member_list: 'get_guild_member_list',
   send_group_msg: 'send_message', send_private_msg: 'send_message', delete_msg: 'delete_message'
+};
+const ob12Params = {
+  get_group_info: { group_id: 'guild_id' },
+  get_group_member_info: { group_id: 'guild_id' },
+  get_group_member_list: { group_id: 'guild_id' }
 };
 function ob12Segment({ type, data }) {
   if (type === 'mention') return { type: 'at', data: { qq: data.user_id } };
@@ -77,6 +87,9 @@ function onebot12(c, rpc, publish) {
     const method = Object.hasOwn(ob12Names, name) ? ob12Names[name] : name;
     const params = { ...p };
     for (const key of ['user_id', 'group_id', 'message_id']) if (key in params) params[key] = id(params[key]);
+    for (const [from, to] of Object.entries(ob12Params[name] || {})) {
+      if (from in params) { params[to] = params[from]; delete params[from]; }
+    }
     const send = ['send_group_msg', 'send_private_msg'].includes(name);
     if (send) {
       params.detail_type = name === 'send_group_msg' ? 'group' : 'private';
@@ -93,7 +106,9 @@ function onebot12(c, rpc, publish) {
     }
     if (name === 'get_login_info') self = String(data.user_id);
     if (['get_login_info', 'get_group_member_info', 'get_stranger_info'].includes(name)) return ok(user(data));
-    if (['get_friend_list', 'get_group_member_list'].includes(name)) return ok(data.map(user));
+    if (name === 'get_group_info') return ok(group(data));
+    if (name === 'get_group_list') return ok(data.map(group));
+    if (name === 'get_friend_list' || name === 'get_group_member_list') return ok(data.map(user));
     if (name === 'delete_msg') remove(params.message_id);
     if (send && data?.message_id != null) remember({
       message_id: data.message_id, time: data.time || Date.now() / 1000, message: segments(p.message),

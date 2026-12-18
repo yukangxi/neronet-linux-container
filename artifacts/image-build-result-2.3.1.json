@@ -1,0 +1,55 @@
+{
+  "version": "2.3.1",
+  "verifiedAt": "2026-12-19T02:58:20+08:00",
+  "upstreamRelease": "https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.1",
+  "registry": "ghcr.io/yukangxi/neronet-linux-container",
+  "officialArtifactSha256": {
+    "NeroNet-2.3.1-linux-x64-with-node.tar.gz": "49567096f944f450a65a65b63cfb12bb897753e5b61db01d35cc5a0f456a0db9",
+    "NeroNet-2.3.1-linux-arm64-with-node.tar.gz": "98bf39744006b278027304df990fbf43861e7bb54053fc2f4cc39d3e502aac49",
+    "NeroNet-2.3.1-docker.zip": "d10ddd40f2eb51b62435f88dc109a38028ffc53b221b6a41cc1ace9d3ef2a7da",
+    "ffmpeg-lgpl-linux-x64.tar.gz": "bcfbcac20f2c6c6babf27251eadabf17edbba3fb56c3d01c63af8e572df53761",
+    "ffmpeg-lgpl-linux-arm64.tar.gz": "a81344de09174572dafc3725f7043bc98046e19995544df601f934e30537d345"
+  },
+  "images": [
+    {
+      "platform": "linux/amd64",
+      "localTag": "neronet:2.3.1-qq-web-linux-amd64",
+      "imageId": "sha256:68e242592832bbaf79d9fa444869f64de835b8128141ffa9efc55339430a85fa",
+      "sizeBytes": 1038401705,
+      "ghcrTag": "2.3.1-linux-amd64",
+      "manifestDigest": "sha256:68e242592832bbaf79d9fa444869f64de835b8128141ffa9efc55339430a85fa"
+    },
+    {
+      "platform": "linux/arm64",
+      "localTag": "neronet:2.3.1-qq-web-linux-arm64",
+      "imageId": "sha256:6b37096ff855e20391557e52d3a3c7c33c5b0289f5637aa19be2b83e4478fbd9",
+      "sizeBytes": 1038579662,
+      "ghcrTag": "2.3.1-linux-arm64",
+      "manifestDigest": "sha256:6b37096ff855e20391557e52d3a3c7c33c5b0289f5637aa19be2b83e4478fbd9"
+    }
+  ],
+  "multiArchitecture": {
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:617e9c9351573bb0ec863a0048a1bf13d22498fe42306cf1872bb1db412c084f",
+    "tags": ["2.3.1", "latest"],
+    "platforms": ["linux/amd64", "linux/arm64"],
+    "verified": true
+  },
+  "validation": {
+    "buildChecks": [
+      "official distribution SHA-256",
+      "runtime web file permissions",
+      "native ABI 9"
+    ],
+    "runtime": {
+      "testedPlatform": "linux/amd64",
+      "health": "healthy",
+      "healthEndpointStatus": 200,
+      "qqVersion": "3.2.36-55539",
+      "reusedPersistentQqVolume": true,
+      "arm64RealHardwareLoginVerified": false
+    },
+    "nodeRegression": {"passed": 40, "total": 40},
+    "chromiumBrowser": {"passed": 29, "total": 29}
+  }
+}

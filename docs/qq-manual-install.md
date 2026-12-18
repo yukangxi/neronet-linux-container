@@ -1,92 +1,40 @@
-# QQ 自动下载失败时，如何手动上传安装包
+# QQ 首次安装与网页上传
 
-适用于 NeroNet Linux 2.3.0。只要能在另一台电脑下载官方 QQ 安装包，就可以将它传到 Docker 主机，放入原容器的持久化缓存。启动器会校验并安装 QQ，无需在宿主机运行 `dpkg -i`。离线安装完成后，登录 QQ 和收发消息仍需要网络。
+适用于 NeroNet Linux 2.3.1。镜像会先启动受网页访问密码保护的登录页，再尝试自动安装 QQ。若运行容器的服务器无法访问腾讯下载源，仍可从浏览器上传安装包；QQ 未启动时页面也可用。
 
-## 1. 确认容器架构
+## 网页上传安装
 
-下文使用[仓库的 Compose 配置](../docker-compose.yml)和默认容器名 `neronet`。如果还没创建容器，在 Compose 项目目录执行 `docker compose create neronet`。已经创建或正在反复重启的容器可直接执行下面的命令。容器名不同的，请修改 `CONTAINER`。
+1. 启动容器并查看首次生成的网页访问密码：
 
-~~~sh
-CONTAINER=neronet
-IMAGE=$(docker container inspect --format '{{.Image}}' "$CONTAINER")
-docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE"
-~~~
+   ~~~sh
+   docker logs neronet
+   ~~~
 
-按输出中的 `amd64` 或 `arm64` 选择文件，下载电脑的架构不影响选择。使用其他版本镜像时，请以该镜像内的 `/opt/neronet-tools/qq-versions.json` 为准。
+2. 打开网页端口（默认 8080）并登录网页访问。QQ 未安装时，登录页会显示当前架构、目标发行版和腾讯官方链接。
+3. 在浏览器打开官方链接，下载和当前架构匹配的文件：
 
-## 2. 下载官方 deb 并传到 Docker 主机
+   | 架构 | 当前清单指定的文件 |
+   | --- | --- |
+   | amd64 | linuxqq_3.2.36-55539_amd64.deb |
+   | arm64 | linuxqq_3.2.36-55539_arm64.deb |
 
-当前[版本清单](../qq-versions.json)指定 QQ **3.2.36-55173**，构建号 `261202`。点击表中的文件名下载腾讯官方安装包。
+   清单中的直接下载地址位于[发行清单](../qq-versions.json)。当前链接是腾讯 QQNT 9.9.38 beta 渠道的 3.2.36-55539 包；服务器无法直接访问这些腾讯链接时，浏览器仍可尝试下载。
+4. 选择下载的 .deb，点“上传并安装 QQ”。保持页面打开；上传进度、包校验、安装状态和失败原因会显示在卡片里。安装失败后可重试或重新选择文件。验证通过后，容器启动器会校验安装结果并启动 NeroNet。
 
-| 架构 | 官方下载 | 字节数 | SHA-256 |
-| --- | --- | ---: | --- |
-| `amd64` | [QQ_3.2.36_261202_amd64_01.deb](https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/94678ac2/QQ_3.2.36_261202_amd64_01.deb) | 189,027,264 | `a294bfa86aa1c660734a061301ee3fe39b3349d707cd27f7bbaf0cb3d6621ec9` |
-| `arm64` | [QQ_3.2.36_261202_arm64_01.deb](https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/94678ac2/QQ_3.2.36_261202_arm64_01.deb) | 210,101,232 | `e2d1d25df57ff4c705f95f479f2bbb14be6478a5d3e092bd9de475ec68d2eb80` |
+上传端点要求已登录的网页会话，并限制文件最大为 300 MB。页面以 MB 显示文件大小、上传进度与空间提示。安装器验证 Debian 包名 linuxqq、版本属于 3.2.36 系列、包架构与当前容器相符、包内元数据和安装布局；它会计算并保存实际 SHA-256。已有 QQ 数据卷不会被清空。
 
-如果直链返回 HTTP 403 或超时，可在另一台能访问腾讯的电脑上打开 [QQ Linux 官网](https://im.qq.com/index/#/linux)，选择对应架构的 deb。官网可能已经更新版本。如果 SHA-256 与表中不同，请使用与手中安装包匹配的镜像和清单，改文件名无法通过校验。
+## 当前发行清单的校验边界
 
-用 SFTP 或 SCP 把文件传到运行 Docker 的服务器，保留原文件名。例如在下载电脑上执行以下命令，将 `user@host` 换成实际的 SSH 用户和主机。arm64 请换成表中的 arm64 文件。
+用户指定的 55539 amd64/arm64 URL 已写入[发行清单](../qq-versions.json)。两个链接返回 HTTP 200；响应大小分别为 amd64 189,593,446 字节（189.59 MB）、arm64 210,447,024 字节（210.45 MB）。amd64 包已下载并通过 `dpkg-deb` 确认为 `linuxqq 3.2.36-55539 amd64`，清单记录其本地计算的 SHA-256；arm64 当前记录链接响应大小，未记录尚未下载验证的摘要。包上传后仍会按大小、Debian 元数据、版本和架构校验，再在同卷暂存区原子发布。
 
-~~~sh
-scp QQ_3.2.36_261202_amd64_01.deb user@host:~/
-~~~
+## 如果上传页面不可用
 
-也可以直接在 Docker 主机上下载。请不要把安装包、登录数据或日志提交到仓库。
+检查容器是否在运行、网页端口映射是否可访问、网页登录密码是否正确。查看容器日志和 /data/qq-download-error.json 中的最后失败原因。确认 /data 可写并至少留有 1500 MB 空间；QQ 展开与安装还需要额外空间。
 
-## 3. 校验、写入缓存并启动
+当前目标版本在[清单](../qq-versions.json)中固定为 3.2.36-55539 和发行编号 55539。如更换版本或镜像，必须使用与镜像内清单一致的包名、文件名和版本，不能仅靠重命名旧安装包。
 
-在 Docker 主机上进入安装包所在目录，运行以下整段命令。示例使用 Linux shell 和 `sha256sum`。它会先从容器所用镜像读取文件名与校验值，校验失败会在停机前退出。成功后会短暂停止原容器，使用同一镜像的临时容器写入原来的 `/data` 卷，再启动原容器。已有的登录数据和其他卷会保留。
+## 主机系统安装脚本
 
-~~~sh
-(
-  set -eu
-  CONTAINER=neronet
-  RUN_AS=1000:1000
-  IMAGE=$(docker container inspect --format '{{.Image}}' "$CONTAINER")
-  ARCH=$(docker image inspect --format '{{.Architecture}}' "$IMAGE")
-  case "$ARCH" in amd64|arm64) ;; *) echo "不支持的架构 $ARCH" >&2; exit 1 ;; esac
-  FILE=QQ_3.2.36_261202_${ARCH}_01.deb
-  SHA=$(docker run --rm --pull=never --network none \
-    --entrypoint /opt/neronet/NeroNet/node "$IMAGE" -p '
-      const pkg = require("/opt/neronet-tools/qq-versions.json").arch[process.argv[1]];
-      if (pkg.filename !== process.argv[2]) throw Error("文件名与镜像清单不符");
-      pkg.sha256' "$ARCH" "$FILE")
-  printf '%s  %s\n' "$SHA" "$FILE" | sha256sum -c -
-
-  docker stop --timeout 40 "$CONTAINER"
-  docker run --rm -i --pull=never --network none --volumes-from "$CONTAINER" \
-    --entrypoint /bin/sh "$IMAGE" -ec '
-      dir=/data/qq-cache
-      test ! -L "$dir"
-      mkdir -p "$dir"
-      chown "$2" "$dir"
-      tmp=$(mktemp "$dir/.upload.XXXXXX")
-      cat > "$tmp"
-      printf "%s  %s\n" "$3" "$tmp" | sha256sum -c -
-      chown "$2" "$tmp"
-      chmod 0644 "$tmp"
-      mv -T "$tmp" "$dir/$1"
-    ' sh "$FILE" "$RUN_AS" "$SHA" < "$FILE"
-  docker start "$CONTAINER"
-)
-~~~
-
-- 默认运行用户为 `1000:1000`。自定义了 `NERONET_UID` 和 `NERONET_GID` 时，把 `RUN_AS` 改为对应的 `UID:GID`。
-- 如果自定义了 `QQ_DATA` 或 `QQ_DEB_CACHE_DIR`，把 `dir` 改成实际的持久化缓存目录。默认先找 `/data/qq-cache/<文件名>`，再找 `/data/qq-cache/3.2.36-55173/<文件名>`，均不可用时才尝试网络下载。
-- 使用面板或绑定目录时，也可以先停止容器，将校验通过的文件直接上传到 `/data` 对应宿主机目录下的 `qq-cache/`，确保运行用户能读取文件，再启动容器。不要把 deb 放在 `/opt/QQ` 或镜像构建目录里。
-
-## 4. 查看结果
-
-~~~sh
-docker logs --tail 100 -f neronet
-~~~
-
-| 日志或现象 | 处理方式 |
-| --- | --- |
-| `QQ 离线缓存校验通过`，随后出现 `QQ 安装完成` | 安装成功。等网页服务启动后打开登录页。 |
-| `QQ 已就绪`，提示跳过下载 | 已有同版本的有效安装，可以继续使用。 |
-| `QQ 缓存不可用` 或又开始网络下载 | 检查文件名、架构、大小、SHA-256 和读取权限。安装器也会验证 Debian 包名、版本与架构。请重新下载不匹配的包，保留原清单和校验值。 |
-| 空间不足 | 清单要求至少 1500 MiB 可用空间。额外解包空间以日志为准，分卷时分别检查 `/data` 和 `/opt/QQ`。 |
-| 上传中断或启动失败 | 处理报错后重新执行第 3 步。如果安装器运行失败，可检查 `/data/qq-download-error.json`。对外分享日志前请遮盖密码、账号和令牌。 |
+镜像外的 Debian/Ubuntu 主机可以使用 scripts/install-qq-deb.sh。脚本会检测 amd64/arm64，选择对应腾讯链接，显示下载进度，校验 linuxqq/3.2.36-55539/架构 元数据，然后用 dpkg -i 安装；遇到依赖错误时会调用 apt-get -f install -y 后重试。该脚本需要 root 权限，下载缓存目录可用 QQ_DEB_DIR 覆盖。
 
 [返回快速开始](../README.md#快速开始)

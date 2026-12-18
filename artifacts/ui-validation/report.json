@@ -1,23 +1,35 @@
 {
-  "at": "2026-12-13T07:01:45.834Z",
+  "at": "2026-12-18T18:15:14.766Z",
   "browser": "Chromium 159 / Playwright",
   "allPassed": true,
-  "passed": 27,
+  "passed": 29,
   "failed": 0,
   "pageErrors": [],
   "assetBytes": {
-    "index.html": 27378,
-    "app.js": 58351,
-    "login.js": 37695,
-    "styles.css": 47520,
+    "index.html": 29249,
+    "app.js": 68051,
+    "login.js": 39055,
+    "styles.css": 50757,
     "logo.svg": 231
   },
   "safety": "All requests intercepted; local assets and in-memory mock API/media/CAPTCHA only. No production QQ calls or messages.",
   "results": [
     {
+      "name": "qq-web-install-required-and-upload-retry",
+      "ok": true,
+      "ms": 1918,
+      "details": {
+        "release": "55539",
+        "architecture": "amd64",
+        "uploadProgress": true,
+        "failedUploadRetry": true,
+        "successfulInstall": true
+      }
+    },
+    {
       "name": "layout-375-light",
       "ok": true,
-      "ms": 1283,
+      "ms": 1976,
       "details": {
         "width": 375,
         "theme": "light",
@@ -29,7 +41,7 @@
     {
       "name": "layout-375-dark",
       "ok": true,
-      "ms": 984,
+      "ms": 1321,
       "details": {
         "width": 375,
         "theme": "dark",
@@ -41,7 +53,7 @@
     {
       "name": "layout-768-light",
       "ok": true,
-      "ms": 1067,
+      "ms": 1582,
       "details": {
         "width": 768,
         "theme": "light",
@@ -53,7 +65,7 @@
     {
       "name": "layout-768-dark",
       "ok": true,
-      "ms": 1078,
+      "ms": 1740,
       "details": {
         "width": 768,
         "theme": "dark",
@@ -65,7 +77,7 @@
     {
       "name": "layout-1280-light",
       "ok": true,
-      "ms": 1488,
+      "ms": 2417,
       "details": {
         "width": 1280,
         "theme": "light",
@@ -77,7 +89,7 @@
     {
       "name": "layout-1280-dark",
       "ok": true,
-      "ms": 1264,
+      "ms": 1790,
       "details": {
         "width": 1280,
         "theme": "dark",
@@ -89,7 +101,7 @@
     {
       "name": "layout-1920-light",
       "ok": true,
-      "ms": 1284,
+      "ms": 1988,
       "details": {
         "width": 1920,
         "theme": "light",
@@ -101,7 +113,7 @@
     {
       "name": "layout-1920-dark",
       "ok": true,
-      "ms": 1210,
+      "ms": 2162,
       "details": {
         "width": 1920,
         "theme": "dark",
@@ -113,16 +125,30 @@
     {
       "name": "manual-theme-persistence-and-reduced-motion",
       "ok": true,
-      "ms": 1160,
+      "ms": 1935,
       "details": {
         "animation": "none",
         "transition": "0s"
       }
     },
     {
+      "name": "identity-avatar-glass-and-refresh-race",
+      "ok": true,
+      "ms": 1633,
+      "details": {
+        "actualUinAvatar": true,
+        "groupFallback": true,
+        "oldIdentityIgnored": true,
+        "mobileRefresh": true,
+        "glassOffClear": true,
+        "glassOnBlur": true,
+        "mobileThemes": true
+      }
+    },
+    {
       "name": "mobile-navigation-recent-search-and-settings",
       "ok": true,
-      "ms": 744,
+      "ms": 1259,
       "details": {
         "fullPageSwitch": true,
         "browserRecent": true,
@@ -133,7 +159,7 @@
     {
       "name": "incremental-history-scroll-and-safe-text-send",
       "ok": true,
-      "ms": 639,
+      "ms": 1114,
       "details": {
         "preservedNode": true,
         "sends": 1,
@@ -143,20 +169,20 @@
     {
       "name": "history-reply-retract-read-and-image-preview",
       "ok": true,
-      "ms": 2617,
+      "ms": 3487,
       "details": {
         "pagination": true,
         "reply": true,
         "base64Image": true,
         "explicitRead": true,
         "retract": true,
-        "max4MiB": true
+        "max4MB": true
       }
     },
     {
       "name": "media-rendering-files-faces-audio-video-forward",
       "ok": true,
-      "ms": 1323,
+      "ms": 1879,
       "details": {
         "images": 3,
         "fileNameSizeDownload": true,
@@ -171,7 +197,7 @@
     {
       "name": "media-mobile-and-url-protocol-rejection",
       "ok": true,
-      "ms": 517,
+      "ms": 650,
       "details": {
         "file": "",
         "script": "",
@@ -183,7 +209,7 @@
     {
       "name": "protocol-settings-tls-webhooks-satori",
       "ok": true,
-      "ms": 2273,
+      "ms": 4690,
       "details": {
         "writes": 4
       }
@@ -191,7 +217,7 @@
     {
       "name": "settings-save-methods-secrets-and-confirm-focus",
       "ok": true,
-      "ms": 2184,
+      "ms": 2990,
       "details": {
         "readGET": true,
         "writePOST": true,
@@ -203,7 +229,7 @@
     {
       "name": "login-375-light",
       "ok": true,
-      "ms": 1439,
+      "ms": 1596,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -213,7 +239,7 @@
     {
       "name": "login-375-dark",
       "ok": true,
-      "ms": 1472,
+      "ms": 1788,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -223,7 +249,7 @@
     {
       "name": "login-768-light",
       "ok": true,
-      "ms": 1510,
+      "ms": 1894,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -233,7 +259,7 @@
     {
       "name": "login-768-dark",
       "ok": true,
-      "ms": 1457,
+      "ms": 2056,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -243,7 +269,7 @@
     {
       "name": "login-1280-light",
       "ok": true,
-      "ms": 1590,
+      "ms": 2166,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -253,7 +279,7 @@
     {
       "name": "login-1280-dark",
       "ok": true,
-      "ms": 1648,
+      "ms": 2281,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -263,7 +289,7 @@
     {
       "name": "login-1920-light",
       "ok": true,
-      "ms": 1733,
+      "ms": 3731,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -273,7 +299,7 @@
     {
       "name": "login-1920-dark",
       "ok": true,
-      "ms": 1623,
+      "ms": 3169,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -283,7 +309,7 @@
     {
       "name": "captcha-user-triggered-and-phone-dialog-focus",
       "ok": true,
-      "ms": 944,
+      "ms": 2382,
       "details": {
         "sdkOnlyOnClick": true,
         "proofFields": [
@@ -300,7 +326,7 @@
     {
       "name": "capability-fallback-empty-error-and-skeleton",
       "ok": true,
-      "ms": 848,
+      "ms": 1893,
       "details": {
         "unknownCapabilitiesSafe": true,
         "basicChatAllowed": true,
@@ -312,7 +338,7 @@
     {
       "name": "contrast-assets-and-dom-integrity",
       "ok": true,
-      "ms": 663,
+      "ms": 1657,
       "details": {
         "ratios": [
           {
@@ -437,10 +463,10 @@
           }
         ],
         "assetBytes": {
-          "index.html": 27378,
-          "app.js": 58351,
-          "login.js": 37695,
-          "styles.css": 47520,
+          "index.html": 29249,
+          "app.js": 68051,
+          "login.js": 39055,
+          "styles.css": 50757,
           "logo.svg": 231
         }
       }

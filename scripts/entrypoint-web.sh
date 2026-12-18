@@ -85,25 +85,18 @@ fi
 
 # QQ 首次启动、版本变化或损坏时，由可信 SHA-256 清单验证后安装到卷。
 # 故障时非零退出，不能让上游以缺失/错误 QQ 静默启动。
-BOOTSTRAP="$NODE_BIN /opt/neronet-tools/qq-bootstrap.mjs"
-START_MS=$("$NODE_BIN" -p 'Date.now()')
-if [ ! -f /opt/neronet-tools/qq-bootstrap.mjs ]; then
+# 网页和日志服务先启动，QQ 缺失或腾讯下载不可用时仍可登录网页并上传官方安装包。
+TOOLS_DIR=${QQ_BOOTSTRAP_TOOLS:-/opt/neronet-tools}
+export QQ_BOOTSTRAP_TOOLS="$TOOLS_DIR"
+if [ ! -f "$TOOLS_DIR/qq-bootstrap.mjs" ]; then
   log "ERROR 缺少 QQ 启动安装器"
   exit 78
 fi
-if ! "$NODE_BIN" /opt/neronet-tools/qq-bootstrap.mjs --if-needed; then
-  log "ERROR QQ 安装或校验失败，上游启动已阻止"
-  exit 78
-fi
-END_MS=$("$NODE_BIN" -p 'Date.now()')
-"$NODE_BIN" -e '
-  const fs=require("node:fs"), [file,start,end]=process.argv.slice(1);
-  try { fs.mkdirSync(require("node:path").dirname(file), {recursive:true});
-    fs.appendFileSync(file, JSON.stringify({event:"bootstrap-complete",at:new Date(Number(end)).toISOString(),durationMs:Number(end)-Number(start)})+"\n", {mode:0o600});
-  } catch (e) { process.stderr.write(`metrics write failed: ${e.message}\n`); }
-' "$DATA_DIR/metrics.jsonl" "$START_MS" "$END_MS"
-
-# 网页服务只有在 QQ 引导成功后启动，避免首次下载期间暴露半就绪状态。
+MANIFEST_PATH=${QQ_BOOTSTRAP_MANIFEST:-$TOOLS_DIR/qq-versions.json}
+export QQ_BOOTSTRAP_MANIFEST="$MANIFEST_PATH"
+INSTALL_PATH=${QQ_INSTALL_DIR:-/opt/QQ}
+export QQ_INSTALL_DIR="$INSTALL_PATH"
+rm -f "$DATA_DIR/qq-web-install.ready" 2>/dev/null || true
 "$NODE_BIN" /opt/neronet-web/server.mjs 2>&1 &
 WEB_PID=$!
 log "网页服务已启动（pid $WEB_PID）"
@@ -121,6 +114,49 @@ if [ "$READY" -ne 1 ]; then
   log "ERROR 日志转发器启动失败（pid $LOG_PID）"
   exit 70
 fi
+
+# 优先自动安装；无可用网络或官方源拒绝下载时保留网页，等待用户上传。
+START_MS=$("$NODE_BIN" -p 'Date.now()')
+qq_target_ready() {
+  "$NODE_BIN" -e '
+    const path=require("node:path"),{pathToFileURL}=require("node:url"),[toolsDir,manifestPath,installDir]=process.argv.slice(1);
+    (async()=>{
+      const {loadManifest,inspectInstalled}=await import(pathToFileURL(path.join(toolsDir,"qq-bootstrap.mjs")).href);
+      const manifest=await loadManifest(manifestPath);
+      const arch=process.arch==="x64"?"amd64":process.arch==="arm64"?"arm64":process.arch;
+      const entry=manifest.arch[arch],fingerprint=entry.sha256||require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(manifestPath)).digest("hex");
+      const installed=await inspectInstalled(installDir,{version:manifest.version,arch,requireHook:true,manifestSha256:fingerprint});
+      if(!installed.valid||!installed.markerValid)process.exitCode=1;
+    })().catch(()=>{process.exitCode=1;});
+  ' "$TOOLS_DIR" "$MANIFEST_PATH" "$INSTALL_PATH"
+}
+"$NODE_BIN" "$TOOLS_DIR/qq-bootstrap.mjs" --if-needed || log "QQ 自动安装未完成；请在网页登录后上传清单指定的官方安装包"
+while ! qq_target_ready; do
+  log "QQ 目标发行版尚未就绪；等待网页登录上传官方包"
+  while [ ! -f "$DATA_DIR/qq-web-install.ready" ]; do
+    if ! kill -0 "$WEB_PID" 2>/dev/null; then
+      log "ERROR 网页服务已退出，无法接收 QQ 安装包"
+      exit 70
+    fi
+    sleep 1
+  done
+  if "$NODE_BIN" "$TOOLS_DIR/qq-bootstrap.mjs" --if-needed && qq_target_ready; then break; fi
+  log "QQ 安装完成信号未通过目标版本校验；请检查网页错误并重试上传"
+  rm -f "$DATA_DIR/qq-web-install.ready" 2>/dev/null || true
+done
+if ! kill -0 "$WEB_PID" 2>/dev/null; then
+  log "ERROR 网页服务已退出"
+  exit 70
+fi
+END_MS=$("$NODE_BIN" -p 'Date.now()')
+"$NODE_BIN" -e '
+  const fs=require("node:fs"), [file,start,end]=process.argv.slice(1);
+  try { fs.mkdirSync(require("node:path").dirname(file), {recursive:true});
+    fs.appendFileSync(file, JSON.stringify({event:"bootstrap-complete",at:new Date(Number(end)).toISOString(),durationMs:Number(end)-Number(start)})+"\n", {mode:0o600});
+  } catch (e) { process.stderr.write(`metrics write failed: ${e.message}\n`); }
+' "$DATA_DIR/metrics.jsonl" "$START_MS" "$END_MS"
+
+# 日志转发器在 QQ 启动前已接管固定与轮转日志流。
 
 log "===== 以下为上游 NeroNet / QQ 的原始输出 ====="
 log "日志文件转发已接管（pid $LOG_PID），不带来源标签"
