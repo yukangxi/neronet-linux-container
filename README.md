@@ -2,7 +2,7 @@
 
 本镜像基于 [NeroNet v2.3.1](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.1)，提供网页扫码登录、账号密码登录和消息收发。支持 Linux amd64 和 arm64。
 
-[快速开始](#快速开始) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [2.3.1 更新说明](CHANGELOG-2.3.1.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
+[快速开始](#快速开始) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [QQ 离线包](res/qq/README.md) · [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) · [文档目录](docs/README.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
 
 NeroNet 本体、QQ 客户端、OneBot 实现均未改动。**协议端仍由 NeroNet 自带控制台（容器 5099）负责**——
 OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对接，都在那个控制台里配置；
@@ -22,11 +22,11 @@ OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对�
 
 | 版本 | 主要变化 | 更新说明 |
 | --- | --- | --- |
-| 2.3.1 | 升级 NeroNet；固定官方发行摘要；QQ 下载、安装与容量进度统一显示 MB | [CHANGELOG-2.3.1.md](CHANGELOG-2.3.1.md) |
-| 2.3.0 | 上游升级、镜像瘦身并移除 VNC；QQ 启动时校验安装、支持离线包缓存；新版消息工作台与日志转发 | [CHANGELOG-2.3.0.md](CHANGELOG-2.3.0.md) |
-| 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启；**新增 `linux/arm64` 镜像** | [CHANGELOG-2.2.2.md](CHANGELOG-2.2.2.md) |
-| 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [CHANGELOG-2.2.0.md](CHANGELOG-2.2.0.md) |
-| 2.1.2 | 首个公开版本：NeroNet v2.1.2 + QQ + 虚拟显示一体化，网页扫码登录 | [CHANGELOG-2.1.2.md](CHANGELOG-2.1.2.md) |
+| 2.3.1 | 升级 NeroNet；固定官方发行摘要；QQ 下载、安装与容量进度统一显示 MB | [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) |
+| 2.3.0 | 上游升级、镜像瘦身并移除 VNC；QQ 启动时校验安装、支持离线包缓存；新版消息工作台与日志转发 | [2.3.0 更新说明](docs/CHANGELOG-2.3.0.md) |
+| 2.2.2 | 升级上游 2.2.2；人机验证在页面内完成；新增一键登录、设置面板、深色主题；修复 QQ 反复重启；**新增 `linux/arm64` 镜像** | [2.2.2 更新说明](docs/CHANGELOG-2.2.2.md) |
+| 2.2.0 | 升级上游 2.2.0；网页可选择正向 / 反向 OneBot 连接；容器日志只保留首次网页密码 | [2.2.0 更新说明](docs/CHANGELOG-2.2.0.md) |
+| 2.1.2 | 首个公开版本：NeroNet v2.1.2 + QQ + 虚拟显示一体化，网页扫码登录 | [2.1.2 更新说明](docs/CHANGELOG-2.1.2.md) |
 
 ## 主要功能
 
@@ -129,7 +129,7 @@ server {
 }
 ```
 
-控制台（5099）建议单独用一个域名或端口反代，路径前缀方式上游未提供支持，不要硬塞到同一路径下。
+控制台（5099）保留在域名根路径；上游控制台不支持路径前缀。网页端口 8080 可由 Nginx 挂在 `/qq/`，示例和 yu/sui 的实际映射见[反代说明](docs/reverse-proxy.md)。
 
 > 网页有访问密码，但**不要在没有 HTTPS 的情况下直接暴露到公网**；用隧道或反代时请一并配置 HTTPS。
 
@@ -255,11 +255,12 @@ Compose 默认使用 GHCR 多架构标签 `ghcr.io/yukangxi/neronet-linux-contai
 | `webui/` | 内置网页登录服务与页面（本项目自有代码） |
 | `scripts/` | 构建与容器启动脚本 |
 | `tests/` | Node.js 回归与浏览器 mock 验证 |
-| `CHANGELOG-<版本>.md` | 单个版本的更新说明（新增 / 修改 / 修复） |
+| `docs/CHANGELOG-<版本>.md` | 集中的版本更新说明（新增 / 修改 / 修复） |
 | `docs/` | 安装、验证与维护指南 |
 | `artifacts/` | 可公开的测试报告与 UI 截图；构建镜像时排除 |
+| `res/qq/` | QQ 离线包校验元数据与下载说明；大型 deb 单独作为 Release asset 分发 |
 | `docker-compose.yml` | 编排示例 |
-| `LICENSE`、`LICENSE.zh-CN.md` | 上游许可证原文与中文参考译文 |
+| `LICENSE`、`docs/LICENSE.zh-CN.md` | 上游许可证原文与中文参考译文 |
 
 ## 工作原理（简述）
 
@@ -273,10 +274,10 @@ Compose 默认使用 GHCR 多架构标签 `ghcr.io/yukangxi/neronet-linux-contai
 ## 许可与合规
 
 - 本项目是 [NeroNet](https://github.com/RinkaSK/NeroNet) 的**下游修改版本**，按上游的 **PolyForm Noncommercial License 1.0.0** 发布，**仅限非商业用途**。
-- 许可证全文见 [`LICENSE`](LICENSE)，中文参考译文见 [`LICENSE.zh-CN.md`](LICENSE.zh-CN.md)；两者不一致时以英文原文为准。
+- 许可证全文见 [`LICENSE`](LICENSE)，中文参考译文见 [`docs/LICENSE.zh-CN.md`](docs/LICENSE.zh-CN.md)；两者不一致时以英文原文为准。
 - 按许可要求保留上游声明：**Required Notice: Copyright 2026 NeroNet 项目组**。
 - 再分发本镜像或修改版时，必须随附许可证全文或其链接，并保留上面这行声明。
-- 本仓库**不包含** QQ 客户端、NeroNet 本体二进制或任何第三方闭源组件；NeroNet 官方发行包在构建时下载并校验，QQ 客户端在容器启动时下载并校验。
+- 本项目 Git 源码和 Docker 镜像不内嵌 QQ、NeroNet 本体或其他第三方闭源二进制；容器按清单下载并验证 QQ。QQ amd64 离线包校验信息和 GitHub Release 下载状态见 [`res/qq/`](res/qq/README.md)；QQ 软件仍受腾讯适用许可约束，发布附件不代表本项目获得再分发授权。
 - 本仓库**不包含**任何账号、密码、令牌、Cookie 或聊天数据；容器运行产生的登录态只存在于使用者自己的 `/data` 卷中。
 - 本项目与腾讯公司、NeroNet 上游作者均无隶属或背书关系。使用本镜像登录 QQ 需自行承担账号风险，并遵守腾讯的服务条款与当地法律法规。
 - 第三方组件（AstrBot、qq-bridge 等）按各自许可提供，与本项目无关。

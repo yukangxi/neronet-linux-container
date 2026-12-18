@@ -2,7 +2,7 @@
 
 2026-12-13 发布，基于 [NeroNet v2.3.0](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.0)。
 
-[快速开始](README.md#快速开始) · [手动上传 QQ 安装包](docs/qq-manual-install.md) · [镜像清单和摘要](docs/image-optimization.md#ghcr-发布与校验)
+[快速开始](../README.md#快速开始) · [手动上传 QQ 安装包](qq-manual-install.md) · [镜像清单和摘要](image-optimization.md#ghcr-发布与校验)
 
 ## 获取与升级
 
@@ -22,7 +22,7 @@ docker compose logs --tail 100 -f neronet
 
 - 升级并固定上游 NeroNet 2.3.0 发行包，构建阶段校验官方归档和 SHA-256；保留 Node 处理前后的校验记录。
 - QQ 改为运行时按可信清单下载、校验并安装到持久化卷，不把 QQ 二进制或账号登录态打进镜像。新增重试、离线缓存、事务式安装/回滚及旧有效安装保留。
-- 新增 [QQ 安装包手动上传指南](docs/qq-manual-install.md)：网络受限时将匹配架构和校验值的官方 deb 放入 /data/qq-cache。
+- 新增 [QQ 安装包手动上传指南](qq-manual-install.md)：网络受限时将匹配架构和校验值的官方 deb 放入 /data/qq-cache。
 - 移除 VNC/noVNC 服务与依赖，保留 QQ 所需 Xvfb、GTK、GBM/Mesa、中文字体、二维码与截图工具；精简运行时镜像。
 - 完善原生组件的版本校验、迁移和权限处理；服务降至非 root UID/GID 后运行，不递归修改数据卷内容。
 - 网页端拆分为模块化资源，提供 QQ 扫码/账号登录、主题、会话与消息视图、媒体展示、OneBot/Satori 连接设置及移动端适配。
@@ -38,4 +38,4 @@ docker compose logs --tail 100 -f neronet
 
 ## 验证
 
-测试命令和具体结果见 [UI 验证说明](docs/ui-validation.md) 与 [镜像优化说明](docs/image-optimization.md)。构建脚本会检查镜像架构、网页资源可读性、上游原生组件完整性和 VNC 移除结果。
+测试命令和具体结果见 [UI 验证说明](ui-validation.md) 与 [镜像优化说明](image-optimization.md)。构建脚本会检查镜像架构、网页资源可读性、上游原生组件完整性和 VNC 移除结果。

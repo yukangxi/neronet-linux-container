@@ -1,0 +1,17 @@
+{
+  "name": "linuxqq_3.2.36-55539_amd64.deb",
+  "package": "linuxqq",
+  "version": "3.2.36-55539",
+  "architecture": "amd64",
+  "sizeBytes": 189593446,
+  "sha256": "1fe79bc980a022f9d0770fd89320773f709dbb796bb10abd3b3dd70ccc2453bd",
+  "officialSource": "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.38/beta/005a66c9/linuxqq_3.2.36-55539_amd64.deb",
+  "verifiedBy": "dpkg-deb metadata and SHA-256",
+  "githubRelease": {
+    "tag": "qq-offline-3.2.36-55539",
+    "assetUrl": "https://github.com/yukangxi/neronet-linux-container/releases/download/qq-offline-3.2.36-55539/linuxqq_3.2.36-55539_amd64.deb",
+    "uploadStatus": "pending GitHub authentication"
+  },
+  "containerCachePath": "/data/qq-cache/3.2.36-55539/linuxqq_3.2.36-55539_amd64.deb",
+  "redistributionNotice": "Tencent QQ third-party proprietary software; this metadata does not grant redistribution rights."
+}

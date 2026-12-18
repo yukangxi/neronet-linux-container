@@ -24,11 +24,11 @@
 - 构建完成：amd64，镜像 `neronet:2.3.1-qq-web-linux-amd64`，镜像 ID `sha256:68e242592832bbaf79d9fa444869f64de835b8128141ffa9efc55339430a85fa`，大小 1,038,401,705 字节；arm64，镜像 `neronet:2.3.1-qq-web-linux-arm64`，镜像 ID `sha256:6b37096ff855e20391557e52d3a3c7c33c5b0289f5637aa19be2b83e4478fbd9`，大小 1,038,579,662 字节。
 - 构建检查确认版本、架构、发行摘要、运行时网页文件权限和 native ABI 9 完整性。
 - arm64 构建在 QEMU 环境完成；QQ 尚未完成真实 arm64 设备上的登录验收。
-- 在测试容器 `q18quuegzmgeuc` 的现有 `/data`、QQ 和 native 卷上启动后，健康检查为 healthy，网页健康接口返回 HTTP 200；QQ 3.2.36-55539 已从卷中沿用，启动时跳过下载。
+- 在现有测试数据、QQ 和 native 持久卷上启动后，健康检查为 healthy，网页健康接口返回 HTTP 200；QQ 3.2.36-55539 已从卷中沿用，启动时跳过下载。
 - Node 回归 40/40 通过，Chromium 网页验证 29/29 通过。
 - GHCR 单架构镜像已发布：amd64 manifest `sha256:68e242592832bbaf79d9fa444869f64de835b8128141ffa9efc55339430a85fa`，arm64 manifest `sha256:6b37096ff855e20391557e52d3a3c7c33c5b0289f5637aa19be2b83e4478fbd9`。
 - 多架构标签 `2.3.1` 与 `latest` 均验证为 OCI image index，摘要 `sha256:617e9c9351573bb0ec863a0048a1bf13d22498fe42306cf1872bb1db412c084f`，包含 `linux/amd64` 和 `linux/arm64`。
-- 构建、镜像大小、官方发行摘要与 GHCR manifest 的机器可读记录见 [构建结果](artifacts/image-build-result-2.3.1.json)。
+- 构建、镜像大小、官方发行摘要与 GHCR manifest 的机器可读记录见 [构建结果](../artifacts/image-build-result-2.3.1.json)。
 
 ## 镜像标签
 
