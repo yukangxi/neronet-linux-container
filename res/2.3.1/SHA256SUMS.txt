@@ -1,0 +1,2 @@
+59cfad4bb30eed248511a95cdf6c2bcca44728b729a8ffc49465c72efdefb486  neronet-2.3.1-linux-amd64.tar.gz
+4543106995c93d514d0197a74e08d6eb017e573c9cce99e70d6251fe916d01a5  neronet-2.3.1-linux-arm64.tar.gz

@@ -2,7 +2,7 @@
 
 本镜像基于 [NeroNet v2.3.1](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.1)，提供网页扫码登录、账号密码登录和消息收发。支持 Linux amd64 和 arm64。
 
-[快速开始](#快速开始) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [QQ 离线包](res/qq/README.md) · [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) · [文档目录](docs/README.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
+[快速开始](#快速开始) · [镜像离线包](res/2.3.1/README.md) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [QQ 离线包](res/qq/README.md) · [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) · [文档目录](docs/README.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
 
 NeroNet 本体、QQ 客户端、OneBot 实现均未改动。**协议端仍由 NeroNet 自带控制台（容器 5099）负责**——
 OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对接，都在那个控制台里配置；
@@ -258,6 +258,7 @@ Compose 默认使用 GHCR 多架构标签 `ghcr.io/yukangxi/neronet-linux-contai
 | `docs/CHANGELOG-<版本>.md` | 集中的版本更新说明（新增 / 修改 / 修复） |
 | `docs/` | 安装、验证与维护指南 |
 | `artifacts/` | 可公开的测试报告与 UI 截图；构建镜像时排除 |
+| `res/2.3.1/` | NeroNet 2.3.1 amd64/arm64 镜像离线包说明、简短更新日志与校验值 |
 | `res/qq/` | QQ 离线包校验元数据与下载说明；大型 deb 单独作为 Release asset 分发 |
 | `docker-compose.yml` | 编排示例 |
 | `LICENSE`、`docs/LICENSE.zh-CN.md` | 上游许可证原文与中文参考译文 |
