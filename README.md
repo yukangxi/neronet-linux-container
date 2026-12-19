@@ -2,7 +2,7 @@
 
 本镜像基于 [NeroNet v2.3.1](https://github.com/RinkaSK/NeroNet/releases/tag/v2.3.1)，提供网页扫码登录、账号密码登录和消息收发。支持 Linux amd64 和 arm64。
 
-[快速开始](#快速开始) · [镜像离线包](res/2.3.1/README.md) · [QQ 首次安装与网页上传](docs/qq-manual-install.md) · [QQ 离线包](res/qq/README.md) · [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) · [文档目录](docs/README.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
+[快速开始](#快速开始) · [镜像离线包](res/2.3.1/README.md) · [QQ安装相关](docs/qq-manual-install.md) · · [2.3.1 更新说明](docs/CHANGELOG-2.3.1.md) · [文档目录](docs/README.md) · [镜像校验](docs/image-optimization.md#ghcr-发布与校验)
 
 NeroNet 本体、QQ 客户端、OneBot 实现均未改动。**协议端仍由 NeroNet 自带控制台（容器 5099）负责**——
 OneBot 服务端、accessToken、消息接入、与 AstrBot 等客户端的对接，都在那个控制台里配置；
