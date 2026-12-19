@@ -10,7 +10,9 @@
   "githubRelease": {
     "tag": "qq-offline-3.2.36-55539",
     "assetUrl": "https://github.com/yukangxi/neronet-linux-container/releases/download/qq-offline-3.2.36-55539/linuxqq_3.2.36-55539_amd64.deb",
-    "uploadStatus": "pending GitHub authentication"
+    "uploadStatus": "published",
+    "assetSizeBytes": 189593446,
+    "releaseUrl": "https://github.com/yukangxi/neronet-linux-container/releases/tag/qq-offline-3.2.36-55539"
   },
   "containerCachePath": "/data/qq-cache/3.2.36-55539/linuxqq_3.2.36-55539_amd64.deb",
   "redistributionNotice": "Tencent QQ third-party proprietary software; this metadata does not grant redistribution rights."

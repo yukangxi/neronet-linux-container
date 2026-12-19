@@ -20,7 +20,7 @@ Required Notice: Copyright 2026 NeroNet 项目组
 
 Git 源码和 Docker 镜像不内嵌的内容：
 - NeroNet 本体二进制或 native 组件；
-- 腾讯 QQ 客户端及其他闭源二进制；amd64 QQ 离线包拟作为独立 GitHub Release asset 提供，当前上传状态见 `res/qq/offline-package.json`。
+- 腾讯 QQ 客户端及其他闭源二进制；amd64 QQ 离线包作为独立 GitHub Release asset 提供，校验信息见 `res/qq/offline-package.json`。
 - 任何账号、密码、令牌、Cookie、聊天记录等用户数据。
 
 第三方组件（如 AstrBot、qq-bridge）为独立项目，各自按其自身许可提供，与本仓库无隶属关系。

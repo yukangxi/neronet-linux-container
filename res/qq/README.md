@@ -1,6 +1,6 @@
 # QQ 3.2.36-55539 amd64 离线包
 
-本目录保存离线包的公开元数据。大型 `.deb` 超过 GitHub 普通仓库的 100 MB 单文件限制，不纳入 Git；计划通过 GitHub Release asset 分发，当前上传状态见 [机器可读元数据](offline-package.json)。
+本目录保存离线包的公开元数据。大型 `.deb` 超过 GitHub 普通仓库的 100 MB 单文件限制，不纳入 Git；已通过 [GitHub Release](https://github.com/yukangxi/neronet-linux-container/releases/tag/qq-offline-3.2.36-55539) 附件分发，校验详情见 [机器可读元数据](offline-package.json)。
 
 - 文件：`linuxqq_3.2.36-55539_amd64.deb`
 - 软件包：`linuxqq`，版本 `3.2.36-55539`，架构 `amd64`
