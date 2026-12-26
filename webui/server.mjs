@@ -20,6 +20,10 @@ const NATIVE_STATUS_URL = process.env.NERONET_STATUS_URL || 'http://127.0.0.1:51
 const MAX_API_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES = 192;
 const MAX_QQ_DEB_BYTES = 300 * 1_000_000;
+const LONG_UPLOAD_TIMEOUT_MS = 20 * 60 * 1000;
+const AVATAR_CACHE_TTL = 12 * 3600 * 1000;
+const avatarCache = new Map();
+const GROUP_AVATAR_BASE = String(process.env.QQ_GROUP_AVATAR_BASE || 'https://p.qlogo.cn/gh').replace(/\/+$/, '');
 
 // QQ 手动上传安装状态。端点仍受网页会话保护；即使 QQ 和登录代理尚未启动，
 // 已登录网页的用户也可以上传安装包并交给 bootstrapQQ 校验安装。
@@ -385,6 +389,37 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 
+async function serveGroupAvatar(req, res, gid) {
+  const now = Date.now();
+  let cached = avatarCache.get(gid);
+  if (!cached || cached.expires <= now) {
+    try {
+      const upstream = await fetch(GROUP_AVATAR_BASE + '/' + gid + '/' + gid + '/100/', {
+        headers: { 'User-Agent': 'NeroNet WebUI', Accept: 'image/*' },
+        signal: AbortSignal.timeout(8000), redirect: 'error'
+      });
+      if (!upstream.ok) throw new Error('avatar upstream ' + upstream.status);
+      const type = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!/^image\/(?:png|jpeg|gif|webp)$/.test(type)) throw new Error('avatar content type');
+      const bytes = Buffer.from(await upstream.arrayBuffer());
+      if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error('avatar size');
+      cached = { bytes, type, expires: now + AVATAR_CACHE_TTL };
+      if (avatarCache.size >= 512) avatarCache.delete(avatarCache.keys().next().value);
+      avatarCache.set(gid, cached);
+    } catch (error) {
+      if (!cached) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('avatar unavailable');
+      }
+    }
+  }
+  res.writeHead(200, {
+    'Content-Type': cached.type, 'Content-Length': cached.bytes.length,
+    'Cache-Control': 'private, max-age=43200'
+  });
+  return res.end(req.method === 'HEAD' ? undefined : cached.bytes);
+}
+
 const CACHE_TTL = {
   get_login_info: 10000, get_status: 3000, get_version_info: 300000,
   get_supported_actions: 30000, get_group_list: 30000, get_friend_list: 30000,
@@ -605,6 +640,16 @@ async function qrJson(fresh) {
       return { state: 'stopped', rows: null, message: 'QQ 已退出，自动重试已暂停。请检查容器日志，恢复 QQ 后再刷新。' };
     }
   } catch { /* Older deployments may not provide startup status. */ }
+  // 本机仍有登录记录时，QQ 会自动登录；这时再申请二维码会触发内核崩溃重启。
+  try {
+    const st = await agentWithTimeout('/state', '', 1500);
+    if (st && st.ok && st.state && st.state.autoLoginPending) {
+      return {
+        state: 'pending', rows: null, autoLoginPending: true,
+        message: '检测到本机登录记录，正在自动登录 QQ；需要扫码请先清除记录。'
+      };
+    }
+  } catch {}
   if (fresh) qrWantAfter = Date.now();
   if (!fresh) {
     const cur = takeQr();
@@ -653,6 +698,9 @@ const server = http.createServer((req, res) => {
     if (code >= 500) log('web request failed', error.message);
   });
 });
+// 官方 QQ 安装包接近 200 MB，慢网络上传可能超过 Node 默认的 5 分钟请求超时。
+server.requestTimeout = LONG_UPLOAD_TIMEOUT_MS;
+server.headersTimeout = 60 * 1000;
 async function handleRequest(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const p = url.pathname;
@@ -713,6 +761,8 @@ async function handleRequest(req, res) {
 
   const mediaFile = /^\/media\/file\/([A-Za-z0-9_-]{32})$/.exec(p);
   if (mediaFile && ['GET', 'HEAD'].includes(req.method)) return localMedia.serve(mediaFile[1], req, res);
+  const groupAvatar = /^\/media\/group-avatar\/(\d{5,12})$/.exec(p);
+  if (groupAvatar && ['GET', 'HEAD'].includes(req.method)) return serveGroupAvatar(req, res, groupAvatar[1]);
   if (/^\/media\/face\/\d{1,5}$/.test(p) && req.method === 'GET') {
     try {
       const face = await loadFace(p.split('/').at(-1));
@@ -756,6 +806,8 @@ async function handleRequest(req, res) {
         state: s.loginState == null ? 'unknown' : String(s.loginState),
         // ready 只认代理给出的内核登录事件，不再靠转发接口是否通来猜
         ready: !!(s.loggedIn || s.userLoggedIn),
+        autoLoginPending: !!s.autoLoginPending,
+        bootId: s.bootId == null ? '' : String(s.bootId),
         uin: String(s.uin || ''),
         message: String(s.lastError || ''),
         updatedAt: String(s.updatedAt || '')
@@ -885,6 +937,11 @@ async function handleRequest(req, res) {
   }
 
   if (p === '/qq/onebot') return saveConnection(req, res);
+
+  if (p === '/qq/auto-login/clear') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '请用 POST 提交' });
+    return sendJson(res, 200, await agentWithTimeout('/auto-login/clear', '{}', 15000));
+  }
 
   // ---- QQ 登录 ----
   if (p.startsWith('/qq/')) {

@@ -27,6 +27,7 @@
     var https = require('https');
     var zlib = require('zlib');
     var crypto = require('crypto');
+    var loginGuard = require('/opt/neronet-login/login-guard.js');
 
     var DIR = DIR0;
     var SOCK = path.join(DIR, 'agent.sock');
@@ -207,12 +208,13 @@
     var lastProofAt = 0;      // 最近一次 008 票据下发的时刻：用来量「票据放了多久才提交」
     // loggedIn 只认内核事件（onLoginState=3 / onQRCodeLoginSucceed / 新设备验证通过），
     // getLoginList 有记录只代表本机存过号（hasRecord），不代表当前已登录。
-    var state = { loggedIn: false, hasRecord: false, userLoggedIn: false, uin: null, msfStatus: null, loginState: null, updatedAt: null, lastError: null };
+    var state = { bootId: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), loggedIn: false, hasRecord: false, userLoggedIn: false, autoLoginPending: false, uin: null, msfStatus: null, loginState: null, updatedAt: null, lastError: null };
     var events = 0;
 
     function touchState(patch) {
       state.updatedAt = new Date().toISOString();
       if (patch) for (var k in patch) state[k] = patch[k];
+      state.autoLoginPending = loginGuard.autoLoginPending(state);
       writeJson(STATE_FILE, state);
     }
 
@@ -739,28 +741,85 @@
       } catch (e) { log('startPolling fail: ' + (e && e.message)); return false; }
     }
 
-    function requestQr() {
+    function requestQrNow(force) {
       try {
         if (!kernelReady) { log('requestQr skipped: kernel not ready'); return false; }
         if (!svc) svc = LoginService && LoginService.get();
         if (!svc) { log('requestQr: no service'); return false; }
-        // 已登录时再要登录二维码会让内核在二维码/登录两个会话间打架，直接跳过。
-        if (state.loggedIn || state.userLoggedIn) { log('requestQr skipped: already logged in'); return false; }
-        ensurePolling();
+        // 自动登录即将接管时不要启动二维码轮询：内核在“本机已有登录记录”状态下调用
+        // startPolling 会把 QQ 主进程拖入崩溃重启循环。只有用户显式点击扫码才放行。
+        if (loginGuard.shouldSkipQr(state, force)) {
+          if (state.loggedIn || state.userLoggedIn) log('requestQr skipped: already logged in');
+          else { touchState({ autoLoginPending: true }); log('requestQr skipped: auto-login pending'); }
+          return false;
+        }
+        // QQ 的 startPolling 在本机仍有登录记录时会拖死主进程。必须先通过
+        // /auto-login/clear 清除记录并等待 QQ 重启，之后才允许启动二维码轮询。
+        if (loginGuard.needsSavedRecordClear(state)) {
+          log('requestQr skipped: saved login records need clearing');
+          return false;
+        }
+        if (!ensurePolling()) {
+          log('requestQr skipped: polling unavailable');
+          return false;
+        }
         var r = svc.getQRCodePicture();
         log('requestQr -> ' + r);
         return true;
       } catch (e) { log('requestQr error: ' + (e && e.message)); return false; }
     }
 
+    function clearSavedLoginsForRestart() {
+      if (!svc.deleteLoginInfo) return Promise.resolve({ ok: false, error: 'deleteLoginInfo unavailable' });
+      return Promise.resolve(svc.getLoginList()).then(function (v) {
+        var list = (v && v.LocalLoginInfoList) || [];
+        if (!list.length && state.uin) list = [{ uin: state.uin }];
+        var uins = list.map(function (x) { return String(x.uin || x.uid || x.account || '').trim(); }).filter(Boolean);
+        if (!uins.length) return { ok: true, count: 0 };
+        log('clearing saved login records count=' + uins.length);
+        setTimeout(function () {
+          Promise.all(uins.map(function (uin) {
+            try {
+              return Promise.resolve(svc.deleteLoginInfo(uin)).then(function () { return true; }, function (e) {
+                log('deleteLoginInfo fail: ' + String(e && e.message).slice(0, 160));
+                return false;
+              });
+            } catch (e) { log('deleteLoginInfo fail: ' + String(e && e.message).slice(0, 160)); return false; }
+          })).then(function () {
+            function wait(attempts) {
+              return Promise.resolve(svc.getLoginList()).then(function (info) {
+                var left = (info && info.LocalLoginInfoList) || [];
+                if (!left.length) {
+                  log('saved login records cleared; restarting QQ for explicit QR login');
+                  setTimeout(function () { try { process.kill(process.pid, 'SIGKILL'); } catch (e) {} }, 250);
+                  return;
+                }
+                if (attempts <= 0) { log('QQ restart skipped: saved login records remain'); return; }
+                return new Promise(function (resolve) { setTimeout(resolve, 250); }).then(function () { return wait(attempts - 1); });
+              }, function () {
+                if (attempts <= 0) { log('QQ restart skipped: login list unavailable'); return; }
+                return new Promise(function (resolve) { setTimeout(resolve, 250); }).then(function () { return wait(attempts - 1); });
+              });
+            }
+            return wait(20);
+          });
+        }, 120);
+        return { ok: true, count: uins.length };
+      }).catch(function (e) { return { ok: false, error: String(e && e.message).slice(0, 160) }; });
+    }
+
+    function requestQr(force) {
+      return Promise.resolve(refreshState()).catch(function () {}).then(function () { return requestQrNow(force); });
+    }
+
     function refreshState() {
       try {
-        if (!svc) return;
+        if (!svc) return Promise.resolve(state);
         var msf = svc.getMsfStatus();
         touchState({ msfStatus: typeof msf === 'number' ? msf : state.msfStatus });
         var p = svc.getLoginList();
         if (p && typeof p.then === 'function') {
-          p.then(function (v) {
+          return p.then(function (v) {
             var list = (v && v.LocalLoginInfoList) || [];
             var first = list[0] || {};
             // 只更新「本机有没有记录」，不据此认定已登录（否则未登录也会显示 head 成功）
@@ -770,9 +829,11 @@
               userLoggedIn: list.some(function (x) { return !!(x && x.isUserLogin); }),
               uin: state.uin || first.uin || first.uid || first.account || null
             });
-          }, function () {});
+            return state;
+          }, function () { return state; });
         }
       } catch (e) {}
+      return Promise.resolve(state);
     }
 
     // ---------- 账密登录的返回处理 ----------
@@ -1273,12 +1334,19 @@
       var server = http.createServer(function (req, res) {
         var u = req.url.split('?')[0];
         try {
+          if (req.method === 'POST' && u === '/auto-login/clear') {
+            return clearSavedLoginsForRestart().then(function (result) {
+              json(res, result.ok ? 200 : 500, result);
+            }, function (e) {
+              json(res, 500, { ok: false, error: String(e && e.message).slice(0, 160) });
+            });
+          }
           if (req.method === 'GET' && u === '/qr') {
             refreshState();
             var expired = !qr || (Date.now() - qr.at) > qr.expireTime * 1000;
-            if (!qr || expired) requestQr();
+            if (!qr || expired) requestQr().catch(function () {});
             return json(res, 200, {
-              ok: !!qr, expired: expired, qr: qr ? {
+              ok: !!qr, expired: expired, autoLoginPending: !!state.autoLoginPending, qr: qr ? {
                 at: qr.atIso, url: qr.url, expireTime: qr.expireTime,
                 pollTimeInterval: qr.pollTimeInterval,
                 size: qr.size, matrix: qr.matrix, decodeError: qr.decodeError
@@ -1301,8 +1369,15 @@
             return json(res, 200, { ok: true, state: state, verify: vinfo, events: events });
           }
           if (req.method === 'POST' && u === '/qr/refresh') {
-            var ok = requestQr();
-            return json(res, ok ? 200 : 500, { ok: ok });
+            return readBody(req, function (b) {
+              var force = !!(b && b.force);
+              requestQr(force).then(function (ok) {
+                if (!ok) log(force ? 'requestQr force skipped' : 'requestQr skipped');
+                json(res, ok ? 200 : 409, { ok: ok, autoLoginPending: !!state.autoLoginPending });
+              }, function (e) {
+                json(res, 500, { ok: false, autoLoginPending: !!state.autoLoginPending, error: String(e && e.message).slice(0, 200) });
+              });
+            });
           }
           if (req.method === 'POST' && u === '/login') {
             return readBody(req, function (b) {

@@ -24,6 +24,8 @@ const MB = 1_000_000;
 const MiB = 1024 * 1024;
 const MAX_DEB_SIZE = 300 * MB;
 const RESERVE_BYTES = 64 * MiB;
+export const DEFAULT_NETWORK_BUDGET_MS = 10 * 60 * 1000;
+export const DEFAULT_LOCK_WAIT_MS = 5 * 60 * 1000;
 const LOCK_NAME = '.neronet-qq-bootstrap.lock';
 const TX_NAME = '.neronet-qq-bootstrap-transaction';
 const STAGE_PREFIX = '.neronet-qq-bootstrap-stage-';
@@ -427,7 +429,7 @@ async function downloadUrl(source, destination, { deadline, now = Date.now, runC
   const attempts = retryDelaysMs.length + 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const remainingMs = deadline - now();
-    if (remainingMs <= 0) throw new BootstrapError('QQ 网络下载总预算 180 秒已耗尽', { source: source.name, status: 0 });
+    if (remainingMs <= 0) throw new BootstrapError('QQ 网络下载超时（约 10 分钟），请稍后重试', { source: source.name, status: 0 });
     await rm(destination, { force: true }).catch(() => {});
     let response;
     try {
@@ -648,7 +650,7 @@ export async function bootstrapQQ(options = {}) {
   const clock = options.now ?? Date.now;
   const sleep = options.sleep ?? delay;
   const config = {
-    now: clock, sleep, networkBudgetMs: options.networkBudgetMs ?? 180_000,
+    now: clock, sleep, networkBudgetMs: options.networkBudgetMs ?? DEFAULT_NETWORK_BUDGET_MS,
     retryDelaysMs: options.retryDelaysMs ?? [5000, 15000, 45000],
     fetchSource: options.fetchSource,
   };
@@ -680,7 +682,7 @@ export async function bootstrapQQ(options = {}) {
     const releaseFingerprint = entry.sha256 || createHash('sha256').update(await readFile(manifestFile)).digest('hex');
     await mkdir(dataDir, { recursive: true });
     await mkdir(installDir, { recursive: true });
-    releaseLock = await acquireLock(installDir, { waitMs: options.lockWaitMs ?? 180_000, sleep, now: clock });
+    releaseLock = await acquireLock(installDir, { waitMs: options.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS, sleep, now: clock });
     await recoverTransaction(installDir, logger);
     await removeStageDirs(installDir);
     const prior = await checkAppTree(installDir, {

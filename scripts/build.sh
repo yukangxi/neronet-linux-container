@@ -3,7 +3,7 @@
 # Required Notice: Copyright 2026 NeroNet 项目组
 set -euo pipefail
 
-VERSION="${VERSION:-2.3.1}"
+VERSION="${VERSION:-2.3.3}"
 BASE_IMAGE="${BASE_IMAGE:-ubuntu:24.04}"
 FFMPEG_VARIANT="${FFMPEG_VARIANT:-lgpl}"
 BUILD_TARGET="${BUILD_TARGET:-final}"

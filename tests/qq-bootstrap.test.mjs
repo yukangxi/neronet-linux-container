@@ -7,12 +7,20 @@ import { createHash } from 'node:crypto';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:http';
-import { bootstrapQQ, inspectDeb, validateDeb, validateManifest } from '../scripts/qq-bootstrap.mjs';
+import {
+  bootstrapQQ, inspectDeb, validateDeb, validateManifest,
+  DEFAULT_NETWORK_BUDGET_MS, DEFAULT_LOCK_WAIT_MS,
+} from '../scripts/qq-bootstrap.mjs';
 
 const version = '3.2.36-55539';
 const arch = 'amd64';
 const makeDir = async () => fs.mkdtemp(path.join(os.tmpdir(), 'neronet-qq-bootstrap-test-'));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('QQ download and lock waits allow slow official downloads', () => {
+  assert.equal(DEFAULT_NETWORK_BUDGET_MS, 10 * 60 * 1000);
+  assert.equal(DEFAULT_LOCK_WAIT_MS, 5 * 60 * 1000);
+});
 
 function elf64X86() {
   const b = Buffer.alloc(64);

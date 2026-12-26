@@ -1,15 +1,15 @@
 {
-  "at": "2026-12-18T18:15:14.766Z",
+  "at": "2026-12-26T04:44:01.839Z",
   "browser": "Chromium 159 / Playwright",
   "allPassed": true,
-  "passed": 29,
+  "passed": 33,
   "failed": 0,
   "pageErrors": [],
   "assetBytes": {
-    "index.html": 29249,
-    "app.js": 68051,
-    "login.js": 39055,
-    "styles.css": 50757,
+    "index.html": 52960,
+    "app.js": 93986,
+    "login.js": 44265,
+    "styles.css": 65010,
     "logo.svg": 231
   },
   "safety": "All requests intercepted; local assets and in-memory mock API/media/CAPTCHA only. No production QQ calls or messages.",
@@ -17,7 +17,7 @@
     {
       "name": "qq-web-install-required-and-upload-retry",
       "ok": true,
-      "ms": 1918,
+      "ms": 7052,
       "details": {
         "release": "55539",
         "architecture": "amd64",
@@ -29,7 +29,7 @@
     {
       "name": "layout-375-light",
       "ok": true,
-      "ms": 1976,
+      "ms": 6594,
       "details": {
         "width": 375,
         "theme": "light",
@@ -41,7 +41,7 @@
     {
       "name": "layout-375-dark",
       "ok": true,
-      "ms": 1321,
+      "ms": 6513,
       "details": {
         "width": 375,
         "theme": "dark",
@@ -53,7 +53,7 @@
     {
       "name": "layout-768-light",
       "ok": true,
-      "ms": 1582,
+      "ms": 6388,
       "details": {
         "width": 768,
         "theme": "light",
@@ -65,7 +65,7 @@
     {
       "name": "layout-768-dark",
       "ok": true,
-      "ms": 1740,
+      "ms": 6280,
       "details": {
         "width": 768,
         "theme": "dark",
@@ -77,7 +77,7 @@
     {
       "name": "layout-1280-light",
       "ok": true,
-      "ms": 2417,
+      "ms": 7266,
       "details": {
         "width": 1280,
         "theme": "light",
@@ -89,7 +89,7 @@
     {
       "name": "layout-1280-dark",
       "ok": true,
-      "ms": 1790,
+      "ms": 5779,
       "details": {
         "width": 1280,
         "theme": "dark",
@@ -101,7 +101,7 @@
     {
       "name": "layout-1920-light",
       "ok": true,
-      "ms": 1988,
+      "ms": 5684,
       "details": {
         "width": 1920,
         "theme": "light",
@@ -113,7 +113,7 @@
     {
       "name": "layout-1920-dark",
       "ok": true,
-      "ms": 2162,
+      "ms": 6317,
       "details": {
         "width": 1920,
         "theme": "dark",
@@ -125,30 +125,30 @@
     {
       "name": "manual-theme-persistence-and-reduced-motion",
       "ok": true,
-      "ms": 1935,
+      "ms": 6991,
       "details": {
         "animation": "none",
         "transition": "0s"
       }
     },
     {
-      "name": "identity-avatar-glass-and-refresh-race",
+      "name": "identity-group-avatar-single-frame-and-refresh-race",
       "ok": true,
-      "ms": 1633,
+      "ms": 4220,
       "details": {
         "actualUinAvatar": true,
-        "groupFallback": true,
+        "groupAvatar": true,
         "oldIdentityIgnored": true,
         "mobileRefresh": true,
-        "glassOffClear": true,
-        "glassOnBlur": true,
+        "singleAvatarFrame": true,
+        "frostedGlassRemoved": true,
         "mobileThemes": true
       }
     },
     {
       "name": "mobile-navigation-recent-search-and-settings",
       "ok": true,
-      "ms": 1259,
+      "ms": 4711,
       "details": {
         "fullPageSwitch": true,
         "browserRecent": true,
@@ -159,7 +159,7 @@
     {
       "name": "incremental-history-scroll-and-safe-text-send",
       "ok": true,
-      "ms": 1114,
+      "ms": 4086,
       "details": {
         "preservedNode": true,
         "sends": 1,
@@ -169,7 +169,7 @@
     {
       "name": "history-reply-retract-read-and-image-preview",
       "ok": true,
-      "ms": 3487,
+      "ms": 8252,
       "details": {
         "pagination": true,
         "reply": true,
@@ -182,7 +182,7 @@
     {
       "name": "media-rendering-files-faces-audio-video-forward",
       "ok": true,
-      "ms": 1879,
+      "ms": 6836,
       "details": {
         "images": 3,
         "fileNameSizeDownload": true,
@@ -197,7 +197,7 @@
     {
       "name": "media-mobile-and-url-protocol-rejection",
       "ok": true,
-      "ms": 650,
+      "ms": 3408,
       "details": {
         "file": "",
         "script": "",
@@ -209,7 +209,7 @@
     {
       "name": "protocol-settings-tls-webhooks-satori",
       "ok": true,
-      "ms": 4690,
+      "ms": 7980,
       "details": {
         "writes": 4
       }
@@ -217,7 +217,7 @@
     {
       "name": "settings-save-methods-secrets-and-confirm-focus",
       "ok": true,
-      "ms": 2990,
+      "ms": 7127,
       "details": {
         "readGET": true,
         "writePOST": true,
@@ -229,7 +229,7 @@
     {
       "name": "login-375-light",
       "ok": true,
-      "ms": 1596,
+      "ms": 4372,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -239,7 +239,7 @@
     {
       "name": "login-375-dark",
       "ok": true,
-      "ms": 1788,
+      "ms": 3884,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -249,7 +249,7 @@
     {
       "name": "login-768-light",
       "ok": true,
-      "ms": 1894,
+      "ms": 4430,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -259,7 +259,7 @@
     {
       "name": "login-768-dark",
       "ok": true,
-      "ms": 2056,
+      "ms": 4205,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -269,7 +269,7 @@
     {
       "name": "login-1280-light",
       "ok": true,
-      "ms": 2166,
+      "ms": 4717,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -279,7 +279,7 @@
     {
       "name": "login-1280-dark",
       "ok": true,
-      "ms": 2281,
+      "ms": 4907,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -289,7 +289,7 @@
     {
       "name": "login-1920-light",
       "ok": true,
-      "ms": 3731,
+      "ms": 5080,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -299,7 +299,7 @@
     {
       "name": "login-1920-dark",
       "ok": true,
-      "ms": 3169,
+      "ms": 5857,
       "details": {
         "md5Only": true,
         "phone": true,
@@ -309,7 +309,7 @@
     {
       "name": "captcha-user-triggered-and-phone-dialog-focus",
       "ok": true,
-      "ms": 2382,
+      "ms": 3798,
       "details": {
         "sdkOnlyOnClick": true,
         "proofFields": [
@@ -326,7 +326,7 @@
     {
       "name": "capability-fallback-empty-error-and-skeleton",
       "ok": true,
-      "ms": 1893,
+      "ms": 3710,
       "details": {
         "unknownCapabilitiesSafe": true,
         "basicChatAllowed": true,
@@ -336,9 +336,61 @@
       }
     },
     {
+      "name": "theme-presets-light-dark-parity-pair-toggle-and-persistence",
+      "ok": true,
+      "ms": 13967,
+      "details": {
+        "themes": [
+          "light",
+          "ocean",
+          "sunset",
+          "lavender",
+          "dark",
+          "deepsea",
+          "ember",
+          "midnight"
+        ],
+        "light": 4,
+        "dark": 4,
+        "pairToggle": true,
+        "persisted": "midnight",
+        "responsive": true
+      }
+    },
+    {
+      "name": "group-owner-admin-moderation-and-recall",
+      "ok": true,
+      "ms": 10593,
+      "details": {
+        "adminModeration": true,
+        "adminRecallOthers": true,
+        "ownerPromoteDemote": true,
+        "roleBadges": true
+      }
+    },
+    {
+      "name": "auto-login-pending-waits-and-clears-record",
+      "ok": true,
+      "ms": 4170,
+      "details": {
+        "pendingHint": true,
+        "clearRecord": true,
+        "qrAfterRestart": true
+      }
+    },
+    {
+      "name": "auto-login-from-saved-record-enters-main",
+      "ok": true,
+      "ms": 4069,
+      "details": {
+        "autoLoginPolling": true,
+        "enteredMain": true
+      }
+    },
+    {
       "name": "contrast-assets-and-dom-integrity",
       "ok": true,
-      "ms": 1657,
+      "ms": 18625,
       "details": {
         "ratios": [
           {
@@ -402,6 +454,186 @@
             "ratio": 5.44
           },
           {
+            "theme": "ocean",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 15.23
+          },
+          {
+            "theme": "ocean",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 5.74
+          },
+          {
+            "theme": "ocean",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 5.08
+          },
+          {
+            "theme": "ocean",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 5.44
+          },
+          {
+            "theme": "ocean",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 6.5
+          },
+          {
+            "theme": "ocean",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 6.75
+          },
+          {
+            "theme": "ocean",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 12.9
+          },
+          {
+            "theme": "ocean",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 5.73
+          },
+          {
+            "theme": "ocean",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 6.19
+          },
+          {
+            "theme": "ocean",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 5.62
+          },
+          {
+            "theme": "sunset",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 15.19
+          },
+          {
+            "theme": "sunset",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 6.33
+          },
+          {
+            "theme": "sunset",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 5.45
+          },
+          {
+            "theme": "sunset",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 6.02
+          },
+          {
+            "theme": "sunset",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 5.25
+          },
+          {
+            "theme": "sunset",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 5.45
+          },
+          {
+            "theme": "sunset",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 12.3
+          },
+          {
+            "theme": "sunset",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 5.74
+          },
+          {
+            "theme": "sunset",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 5.95
+          },
+          {
+            "theme": "sunset",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 5.63
+          },
+          {
+            "theme": "lavender",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 15.88
+          },
+          {
+            "theme": "lavender",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 6.66
+          },
+          {
+            "theme": "lavender",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 5.65
+          },
+          {
+            "theme": "lavender",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 6.28
+          },
+          {
+            "theme": "lavender",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 7.04
+          },
+          {
+            "theme": "lavender",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 7.3
+          },
+          {
+            "theme": "lavender",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 12.55
+          },
+          {
+            "theme": "lavender",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 5.75
+          },
+          {
+            "theme": "lavender",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 5.96
+          },
+          {
+            "theme": "lavender",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 5.96
+          },
+          {
             "theme": "dark",
             "fg": "--text",
             "bg": "--panel",
@@ -460,13 +692,193 @@
             "fg": "--warn",
             "bg": "--panel",
             "ratio": 9.12
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 13.27
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 7.63
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 6.44
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 8.61
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 7.63
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 8.14
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 9.3
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 7.86
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 9.01
+          },
+          {
+            "theme": "deepsea",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 9.01
+          },
+          {
+            "theme": "ember",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 13.64
+          },
+          {
+            "theme": "ember",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 7.31
+          },
+          {
+            "theme": "ember",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 6.46
+          },
+          {
+            "theme": "ember",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 7.99
+          },
+          {
+            "theme": "ember",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 8.12
+          },
+          {
+            "theme": "ember",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 8.47
+          },
+          {
+            "theme": "ember",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 10.97
+          },
+          {
+            "theme": "ember",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 8.47
+          },
+          {
+            "theme": "ember",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 9.6
+          },
+          {
+            "theme": "ember",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 9.58
+          },
+          {
+            "theme": "midnight",
+            "fg": "--text",
+            "bg": "--panel",
+            "ratio": 13.83
+          },
+          {
+            "theme": "midnight",
+            "fg": "--dim",
+            "bg": "--panel",
+            "ratio": 7.42
+          },
+          {
+            "theme": "midnight",
+            "fg": "--dim",
+            "bg": "--panel2",
+            "ratio": 6.51
+          },
+          {
+            "theme": "midnight",
+            "fg": "--dim",
+            "bg": "--bg",
+            "ratio": 8.18
+          },
+          {
+            "theme": "midnight",
+            "fg": "--accent",
+            "bg": "--panel",
+            "ratio": 7.39
+          },
+          {
+            "theme": "midnight",
+            "fg": "--accent-text",
+            "bg": "--accent",
+            "ratio": 7.84
+          },
+          {
+            "theme": "midnight",
+            "fg": "--text",
+            "bg": "--selected",
+            "ratio": 10.75
+          },
+          {
+            "theme": "midnight",
+            "fg": "--err",
+            "bg": "--panel",
+            "ratio": 8.53
+          },
+          {
+            "theme": "midnight",
+            "fg": "--ok",
+            "bg": "--panel",
+            "ratio": 9.97
+          },
+          {
+            "theme": "midnight",
+            "fg": "--warn",
+            "bg": "--panel",
+            "ratio": 9.78
           }
         ],
         "assetBytes": {
-          "index.html": 29249,
-          "app.js": 68051,
-          "login.js": 39055,
-          "styles.css": 50757,
+          "index.html": 52960,
+          "app.js": 93986,
+          "login.js": 44265,
+          "styles.css": 65010,
           "logo.svg": 231
         }
       }

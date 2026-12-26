@@ -33,6 +33,12 @@ async function startFixture() {
   const qrFile = path.join(data, 'qr.json');
   await fs.writeFile(qrFile, JSON.stringify({ at: Date.now(), expireTime: 120, size: 2, matrix: [[1, 0], [0, 1]] }));
   const upstream = http.createServer(async (req, res) => {
+    if (req.url.startsWith('/gh/')) {
+      calls.push({ action: 'group-avatar', path: req.url });
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      return;
+    }
     let text = ''; for await (const chunk of req) text += chunk;
     const params = JSON.parse(text || '{}'), action = req.url.slice(1);
     calls.push({ action, params });
@@ -42,18 +48,25 @@ async function startFixture() {
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status, retcode: status === 'ok' ? 0 : 1404, data: responseData }));
   });
   const upstreamPort = await listen(upstream);
+  let agentAutoLoginPending = false;
   const agent = http.createServer(async (req, res) => {
     agentCalls.push({ method: req.method, path: req.url });
+    if (req.url === '/auto-login/clear') {
+      agentAutoLoginPending = false;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ ok: true, count: 1 }));
+      return;
+    }
     if (req.url === '/qr/refresh') await fs.writeFile(qrFile, JSON.stringify({ at: Date.now(), expireTime: 120, size: 2, matrix: [[0, 1], [1, 0]] }));
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ ok: true, state: { loggedIn: true, uin: '12345' } }));
+    res.end(JSON.stringify({ ok: true, state: { loggedIn: true, uin: '12345', autoLoginPending: agentAutoLoginPending, bootId: 'boot-1' } }));
   });
   const sock = path.join(data, 'agent.sock');
   await new Promise(resolve => agent.listen(sock, resolve));
   const native = http.createServer((req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ ready: true, state: 'attached', instance: 'test-private-instance' })); });
   const nativePort = await listen(native);
   const port = await unusedPort();
-  const child = spawn(process.execPath, [path.join(root, 'webui/server.mjs')], { env: { ...process.env, QQ_WEB_HOST: '127.0.0.1', QQ_WEB_PORT: String(port), QQ_DATA: data, QQ_WEB_ROOT: path.join(root, 'webui'), QQ_OB_URL: 'http://127.0.0.1:' + upstreamPort, QQ_AGENT_SOCK: sock, QQ_AGENT_QR: qrFile, QQ_WEB_PASSWORD: 'fixture-password', QQ_INSTALL_DIR: path.join(data, 'qq'), QQ_HOOK_PATH: path.join(root, 'overlay/hook.js'), QQ_BOOTSTRAP_TOOLS: toolsDir, QQ_BOOTSTRAP_MANIFEST: path.join(toolsDir, 'qq-versions.json'), NERONET_BUILD_INFO: path.join(data, 'build.json'), NERONET_STATUS_URL: 'http://127.0.0.1:' + nativePort }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(root, 'webui/server.mjs')], { env: { ...process.env, QQ_WEB_HOST: '127.0.0.1', QQ_WEB_PORT: String(port), QQ_DATA: data, QQ_WEB_ROOT: path.join(root, 'webui'), QQ_OB_URL: 'http://127.0.0.1:' + upstreamPort, QQ_AGENT_SOCK: sock, QQ_AGENT_QR: qrFile, QQ_WEB_PASSWORD: 'fixture-password', QQ_INSTALL_DIR: path.join(data, 'qq'), QQ_HOOK_PATH: path.join(root, 'overlay/hook.js'), QQ_BOOTSTRAP_TOOLS: toolsDir, QQ_BOOTSTRAP_MANIFEST: path.join(toolsDir, 'qq-versions.json'), NERONET_BUILD_INFO: path.join(data, 'build.json'), NERONET_STATUS_URL: 'http://127.0.0.1:' + nativePort, QQ_GROUP_AVATAR_BASE: 'http://127.0.0.1:' + upstreamPort + '/gh' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', text => { logs += text; }); child.stderr.on('data', text => { logs += text; });
   const base = 'http://127.0.0.1:' + port;
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -66,7 +79,7 @@ async function startFixture() {
   let cookie = login.headers.get('set-cookie').split(';')[0];
   const request = (url, options = {}) => fetch(base + url, { ...options, headers: { Cookie: cookie, ...options.headers } });
   const action = (name, params = {}) => request('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
-  return { base, data, calls, agentCalls, qrFile, child, request, action, setCookie(value) { cookie = value; }, async close() {
+  return { base, data, calls, agentCalls, qrFile, child, request, action, setCookie(value) { cookie = value; }, setAutoLoginPending(value) { agentAutoLoginPending = !!value; }, async close() {
     if (child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }
     await Promise.all([new Promise(resolve => upstream.close(resolve)), new Promise(resolve => agent.close(resolve)), new Promise(resolve => native.close(resolve))]);
     // Fixture files stay under the reported temporary directory for inspection.
@@ -148,12 +161,49 @@ test('web proxy, media-sized payloads, bounded cache and reverse live events', {
     const status = await (await request('/qq/status')).json();
     assert.equal(status.qq.ready, true);
     assert.equal(status.qq.uin, '12345');
+    assert.equal(status.qq.autoLoginPending, false);
+    assert.equal(status.qq.bootId, 'boot-1');
     const agentCallsBeforeDesktop = fixture.agentCalls.length;
     for (const route of ['/vnc', '/vnc.html', '/websockify', '/qq/vnc', '/qq/vnc-password']) {
       assert.equal((await request(route)).status, 404, route + ' must not expose remote desktop access');
     }
     assert.equal(fixture.agentCalls.length, agentCallsBeforeDesktop, 'unknown desktop routes must not reach the QQ agent');
   });
++  await t.test('auto-login pending blocks QR polling until records are cleared', async () => {
+    fixture.setAutoLoginPending(true);
+    const status = await (await request('/qq/status')).json();
+    assert.equal(status.qq.autoLoginPending, true);
+    assert.equal(status.qq.bootId, 'boot-1');
+    const beforeRefresh = fixture.agentCalls.filter(call => call.path === '/qr/refresh').length;
+    const pending = await (await request('/qr.json?fresh=1')).json();
+    assert.equal(pending.state, 'pending');
+    assert.equal(pending.autoLoginPending, true);
+    assert.match(pending.message, /自动登录/);
+    assert.equal(fixture.agentCalls.filter(call => call.path === '/qr/refresh').length, beforeRefresh, 'pending auto-login must not request a QR');
+    const cleared = await request('/qq/auto-login/clear', { method: 'POST' });
+    assert.equal(cleared.status, 200);
+    assert.equal((await cleared.json()).ok, true);
+    assert.ok(fixture.agentCalls.some(call => call.method === 'POST' && call.path === '/auto-login/clear'));
+    const after = await (await request('/qq/status')).json();
+    assert.equal(after.qq.autoLoginPending, false);
+    const qr = await (await request('/qr.json')).json();
+    assert.equal(qr.state, 'ok');
+    assert.equal((await request('/qq/auto-login/clear')).status, 405);
+  });
+  await t.test('group avatars are proxied through the QQ avatar endpoint and cached', async () => {
+    const avatar = await request('/media/group-avatar/10001');
+    assert.equal(avatar.status, 200);
+    assert.equal(avatar.headers.get('content-type'), 'image/png');
+    assert.deepEqual([...Buffer.from(await avatar.arrayBuffer())], [0x89, 0x50, 0x4e, 0x47]);
+    const count = () => calls.filter(call => call.action === 'group-avatar').length;
+    const first = count();
+    assert.equal(first, 1);
+    const cached = await request('/media/group-avatar/10001');
+    assert.equal(cached.status, 200);
+    assert.equal(count(), first, 'cached group avatar must not refetch upstream');
+    assert.equal((await request('/media/group-avatar/not-a-group')).status, 404);
+  });
+
   await t.test('paused QQ cannot serve a cached QR or trigger useless retries', async () => {
     const dir = path.join(fixture.data, 'bot');
     await fs.mkdir(dir, { recursive: true });

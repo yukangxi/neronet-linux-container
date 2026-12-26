@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# NeroNet 2.3.1：校验官方下载、运行时 QQ、保留媒体的无 VNC 精简镜像。
+# NeroNet 2.3.3：校验官方下载、运行时 QQ、保留媒体的无 VNC 精简镜像。
 # Required Notice: Copyright 2026 NeroNet 项目组
 ARG BASE_IMAGE=ubuntu:24.04
-ARG NERONET_VERSION=2.3.1
+ARG NERONET_VERSION=2.3.3
 
 # 下载/解包工具和压缩包只存在于构建阶段。发布版本与 SHA-256 都固定，支持同架构镜像。
 FROM ${BASE_IMAGE} AS release-files
@@ -19,21 +19,31 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
     case "${TARGETARCH}" in \
-      amd64) release_arch=x64; release_app_sha=49567096f944f450a65a65b63cfb12bb897753e5b61db01d35cc5a0f456a0db9; release_ff_sha=bcfbcac20f2c6c6babf27251eadabf17edbba3fb56c3d01c63af8e572df53761 ;; \
-      arm64) release_arch=arm64; release_app_sha=98bf39744006b278027304df990fbf43861e7bb54053fc2f4cc39d3e502aac49; release_ff_sha=a81344de09174572dafc3725f7043bc98046e19995544df601f934e30537d345 ;; \
+      amd64) release_arch=x64; release_ff_sha=bcfbcac20f2c6c6babf27251eadabf17edbba3fb56c3d01c63af8e572df53761; \
+        case "${NERONET_VERSION}" in \
+          2.3.1) release_app_sha=49567096f944f450a65a65b63cfb12bb897753e5b61db01d35cc5a0f456a0db9; release_docker_sha=d10ddd40f2eb51b62435f88dc109a38028ffc53b221b6a41cc1ace9d3ef2a7da ;; \
+          2.3.3) release_app_sha=e1d2b7cf71d01660b5951d617a1de662ca59828ae1d891046e8d23e95871f736; release_docker_sha=5e467c52f2c5d51de5ec056cf33e9bf164d937c3b97d1fe93b8f2d7e09f88a89 ;; \
+          *) release_app_sha=''; release_docker_sha='' ;; \
+        esac ;; \
+      arm64) release_arch=arm64; release_ff_sha=a81344de09174572dafc3725f7043bc98046e19995544df601f934e30537d345; \
+        case "${NERONET_VERSION}" in \
+          2.3.1) release_app_sha=98bf39744006b278027304df990fbf43861e7bb54053fc2f4cc39d3e502aac49; release_docker_sha=d10ddd40f2eb51b62435f88dc109a38028ffc53b221b6a41cc1ace9d3ef2a7da ;; \
+          2.3.3) release_app_sha=00c60efaa5aad09e0e8c3d046c9576c5639017e071ab759a07dc61da61492215; release_docker_sha=5e467c52f2c5d51de5ec056cf33e9bf164d937c3b97d1fe93b8f2d7e09f88a89 ;; \
+          *) release_app_sha=''; release_docker_sha='' ;; \
+        esac ;; \
       *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    if [ "${NERONET_VERSION}" = 2.3.1 ]; then \
+    if [ -n "${release_app_sha}" ] && [ -n "${release_docker_sha}" ]; then \
       app_sha="${NERONET_ARCHIVE_SHA256:-$release_app_sha}"; \
-      docker_sha="${NERONET_DOCKER_SHA256:-d10ddd40f2eb51b62435f88dc109a38028ffc53b221b6a41cc1ace9d3ef2a7da}"; \
+      docker_sha="${NERONET_DOCKER_SHA256:-$release_docker_sha}"; \
       ff_sha="${FFMPEG_ARCHIVE_SHA256:-$release_ff_sha}"; \
     else \
       if [ -z "${NERONET_ARCHIVE_SHA256:-}" ] || [ -z "${NERONET_DOCKER_SHA256:-}" ]; then \
-        echo 'Non-2.3.1 versions require NERONET_ARCHIVE_SHA256 and NERONET_DOCKER_SHA256' >&2; exit 1; \
+        echo 'Versions without pinned hashes require NERONET_ARCHIVE_SHA256 and NERONET_DOCKER_SHA256' >&2; exit 1; \
       fi; \
       app_sha="${NERONET_ARCHIVE_SHA256}"; docker_sha="${NERONET_DOCKER_SHA256}"; \
       ff_sha="${FFMPEG_ARCHIVE_SHA256:-}"; \
-      if [ "${FFMPEG_VARIANT}" = lgpl ] && [ -z "$ff_sha" ]; then echo 'Non-2.3.1 LGPL builds require FFMPEG_ARCHIVE_SHA256' >&2; exit 1; fi; \
+      if [ "${FFMPEG_VARIANT}" = lgpl ] && [ -z "$ff_sha" ]; then echo 'Unpinned LGPL builds require FFMPEG_ARCHIVE_SHA256' >&2; exit 1; fi; \
     fi; \
     base_url="https://github.com/RinkaSK/NeroNet/releases/download/v${NERONET_VERSION}"; \
     app_url="${NERONET_ARCHIVE_URL:-${base_url}/NeroNet-${NERONET_VERSION}-linux-${release_arch}-with-node.tar.gz}"; \
@@ -156,6 +166,7 @@ RUN set -eu; \
 FROM runtime-base AS final
 COPY overlay/probe.js /opt/neronet-probe/probe.js
 COPY overlay/agent.js /opt/neronet-login/agent.js
+COPY overlay/login-guard.js /opt/neronet-login/login-guard.js
 COPY overlay/qrgen.js /opt/neronet-login/qrgen.js
 COPY overlay/hook.js /opt/neronet-login/hook.js
 COPY --chmod=644 qq-versions.json /opt/neronet-tools/qq-versions.json
